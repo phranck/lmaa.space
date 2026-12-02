@@ -2,11 +2,14 @@
 import type { Category } from "@lmaa/shared";
 
 import barlowCondensed700Url from "@/assets/fonts/barlow-condensed-700.woff2?url";
+import ChristmasSearchDecoration from "@/components/christmas/ChristmasSearchDecoration";
+import HeroSnow from "@/components/christmas/HeroSnow";
 import HeroLogo from "@/components/HeroLogo.astro";
 import FilterableCategoryGrid from "@/components/islands/FilterableCategoryGrid";
 import UnsplashAttribution from "@/components/UnsplashAttribution.astro";
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import { apiGet } from "@/lib/api";
+import { adventCandlesNow } from "@/lib/christmas-season";
 import { loadSupportPrompts } from "@/lib/support-prompts";
 import { unsplashAvif } from "@/lib/unsplash-photo";
 
@@ -40,6 +43,11 @@ if (heroImage?.nextState) {
 
 const heroSrc = heroImage?.url ? unsplashAvif(heroImage.url) : undefined;
 
+// Decided here, on the calendar in Berlin, so the room above the search for
+// the Advent candles is part of the first paint rather than a jump after it.
+const litAdventCandles = adventCandlesNow();
+const christmas = litAdventCandles > 0;
+
 const site = Astro.site?.origin ?? "https://lmaa.space";
 const jsonLd = {
   "@context": "https://schema.org",
@@ -72,6 +80,7 @@ const jsonLd = {
       />
     )}
     <div class="absolute inset-0 bg-[var(--ds-photo-veil)]"></div>
+    {christmas && <HeroSnow client:only="react" />}
     {heroImage?.photographer && heroImage?.photographerUrl && (
       <UnsplashAttribution
         photographer={heroImage.photographer}
@@ -95,49 +104,57 @@ const jsonLd = {
       <form
         action="/search"
         method="get"
-        class="max-w-lg mx-auto"
+        class:list={["max-w-lg mx-auto", christmas && "lmaa-xmas-search-room"]}
         data-analytics-search-source="home"
       >
-        <div class="flex gap-2 bg-white/10 backdrop-blur-sm rounded-2xl p-2 border border-white/10 transition-shadow focus-within:ring-2 focus-within:ring-[var(--accent-base)]">
-          <div class="relative flex-1">
-            <input
-              id="hero-search"
-              name="q"
-              type="text"
-              placeholder="Shops oder Kategorien suchen…"
-              class="w-full px-4 sm:pr-8 py-2.5 bg-transparent text-[var(--ds-photo-text)] placeholder:text-[var(--ds-photo-text-muted)] text-sm focus:outline-none"
-            />
-            <span
-              id="hero-search-shortcut"
-              class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none hidden"
-              aria-hidden="true"
-            ></span>
-            <button
-              type="button"
-              id="hero-search-clear"
-              class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--ds-photo-text-muted)] hover:text-[var(--ds-photo-text)] transition-colors hidden"
-              aria-label="Suchfeld löschen"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 256 256"
-                class="w-5 h-5"
-                fill="currentColor"
+        <!-- The wrapper holds the box's corner radius, which the Christmas
+             garland reads to follow the box's outline. The box is positioned so
+             it paints over the decoration's candlelight, which comes first. -->
+        <div class="relative rounded-2xl">
+          {christmas && (
+            <ChristmasSearchDecoration client:only="react" litCandles={litAdventCandles} />
+          )}
+          <div class="relative flex gap-2 bg-white/10 backdrop-blur-sm rounded-[inherit] p-2 border border-white/10 transition-shadow focus-within:ring-2 focus-within:ring-[var(--accent-base)]">
+            <div class="relative flex-1">
+              <input
+                id="hero-search"
+                name="q"
+                type="text"
+                placeholder="Shops oder Kategorien suchen…"
+                class="w-full px-4 sm:pr-8 py-2.5 bg-transparent text-[var(--ds-photo-text)] placeholder:text-[var(--ds-photo-text-muted)] text-sm focus:outline-none"
+              />
+              <span
+                id="hero-search-shortcut"
+                class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none hidden"
+                aria-hidden="true"
+              ></span>
+              <button
+                type="button"
+                id="hero-search-clear"
+                class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--ds-photo-text-muted)] hover:text-[var(--ds-photo-text)] transition-colors hidden"
+                aria-label="Suchfeld löschen"
               >
-                <path
-                  d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm37.66,130.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35a8,8,0,0,1,11.32,11.32L139.31,128Z"
-                  opacity="0.2"
-                />
-                <path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm37.66-130.34a8,8,0,0,1,0,11.32L139.31,128l26.35,26.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35A8,8,0,0,1,165.66,85.66Z" />
-              </svg>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 256 256"
+                  class="w-5 h-5"
+                  fill="currentColor"
+                >
+                  <path
+                    d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm37.66,130.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35a8,8,0,0,1,11.32,11.32L139.31,128Z"
+                    opacity="0.2"
+                  />
+                  <path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm37.66-130.34a8,8,0,0,1,0,11.32L139.31,128l26.35,26.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35A8,8,0,0,1,165.66,85.66Z" />
+                </svg>
+              </button>
+            </div>
+            <button
+              type="submit"
+              class="px-5 py-2.5 rounded-lg font-medium text-sm transition-colors shrink-0 bg-[var(--ds-btn-filled-bg)] text-[var(--ds-btn-filled-fg)] hover:bg-[var(--ds-btn-filled-hover)]"
+            >
+              Suchen
             </button>
           </div>
-          <button
-            type="submit"
-            class="px-5 py-2.5 rounded-lg font-medium text-sm transition-colors shrink-0 bg-[var(--ds-btn-filled-bg)] text-[var(--ds-btn-filled-fg)] hover:bg-[var(--ds-btn-filled-hover)]"
-          >
-            Suchen
-          </button>
         </div>
         <script>
           (() => {

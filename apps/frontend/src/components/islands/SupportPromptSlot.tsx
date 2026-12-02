@@ -3,7 +3,10 @@ import { type CSSProperties, useEffect, useState } from "react";
 
 import type { SupportPromptSlot as SlotName } from "@lmaa/contracts";
 
+import { GARLAND_REACH } from "@/components/christmas/garland-geometry";
+import SupportPromptGarland from "@/components/christmas/SupportPromptGarland";
 import { trackWebsiteEvent } from "@/lib/analytics";
+import { adventCandlesNow } from "@/lib/christmas-season";
 import { getLikedShopIds } from "@/lib/liked-shops";
 import { fillPromptNumbers } from "@/lib/prompt-numbers";
 import {
@@ -183,6 +186,9 @@ export default function SupportPromptSlot({
 
   if (!shown) return null;
   const visible = shown.prompt;
+  // Read here rather than in the effect, because the prompt only ever renders
+  // in the browser, after that effect, so the date is the reader's own.
+  const christmas = adventCandlesNow() > 0;
 
   function close() {
     if (!shown) return;
@@ -216,8 +222,13 @@ export default function SupportPromptSlot({
       ref={revealCard}
       data-support-prompt={visible.id}
       className={`${CARD_CLASS} ${className ?? ""}`}
-      style={CARD_STYLE}
+      // In the Christmas season the garland reaches beyond the card, and the
+      // card keeps that much room above and below, so the garland stays clear
+      // of the rows it sits between. Inline, so it wins over the margin the
+      // holder gives through `className`.
+      style={christmas ? { ...CARD_STYLE, marginBlock: `${GARLAND_REACH}px` } : CARD_STYLE}
     >
+      {christmas && <SupportPromptGarland />}
       <button
         type="button"
         onClick={close}
