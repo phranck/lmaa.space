@@ -8,6 +8,8 @@ import Footer from "@/components/Footer.astro";
 import type { SocialMediaProfile } from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
 import { apiGet } from "@/lib/api";
+import { adventCandlesNow } from "@/lib/christmas-season";
+import { christmasSocialImagePath } from "@/lib/christmas-social-image";
 import { ANALYTICS_SCRIPT_INTEGRITY, ANALYTICS_SCRIPT_URL } from "@/lib/csp";
 // In the frontmatter, so that the dev server serves the theme in the head as
 // the build does. A stylesheet that a script imports arrives after the first
@@ -91,15 +93,23 @@ try {
   // Nav items, footer config, and social profiles optional, graceful degradation.
 }
 
-try {
-  const socialPreviewImage = !ogImage
-    ? await apiGet<SocialPreviewPublicImage | null>("/social-preview-image")
-    : null;
-  if (socialPreviewImage?.url) {
-    resolvedOgImage = withPreviewVersion(socialPreviewImage.url, socialPreviewImage.version);
+// From the first Advent Sunday through 6 January a page without an image of
+// its own shows the Christmas preview with as many lit candles as the landing
+// page, instead of the one active in the dashboard.
+const litAdventCandles = adventCandlesNow();
+if (!ogImage && litAdventCandles > 0) {
+  resolvedOgImage = new URL(christmasSocialImagePath(litAdventCandles), publicSite).href;
+} else {
+  try {
+    const socialPreviewImage = !ogImage
+      ? await apiGet<SocialPreviewPublicImage | null>("/social-preview-image")
+      : null;
+    if (socialPreviewImage?.url) {
+      resolvedOgImage = withPreviewVersion(socialPreviewImage.url, socialPreviewImage.version);
+    }
+  } catch {
+    // The social preview image is optional, fall back to /og-image.jpg.
   }
-} catch {
-  // The social preview image is optional, fall back to /og-image.jpg.
 }
 ---
 

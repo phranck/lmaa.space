@@ -36,3 +36,11 @@ Change the drawings, never these files.
 ## shop-window.jpg
 
 [Closed door](https://unsplash.com/photos/closed-door-D2ArvCaoEAM) by [Taylor Vick](https://unsplash.com/@tvick), from Unsplash, 2400 px wide. It is one of the photographs in the home page's rotation. The [Unsplash License](https://unsplash.com/license) allows using and changing it for free, without permission and without credit; the credit stands here anyway.
+
+## christmas-market.jpg
+
+A Christmas market at night with its pyramid, by [erika beltran](https://unsplash.com/@erikabeltran19), from Unsplash, 2400 px wide. It is one of the home page's Christmas photographs, and the Christmas social preview images stand on it. They are rendered with:
+
+```bash
+npm run render:christmas-social -w @lmaa/frontend
+```

@@ -7,6 +7,7 @@
     "dev": "node --env-file=.env.local \"$(command -v astro)\" dev --ignore-lock",
     "build": "astro build",
     "preview": "astro preview",
+    "render:christmas-social": "tsx --tsconfig tsconfig.json scripts/render-christmas-social-images.tsx",
     "check": "astro-check",
     "test": "vitest run --config vitest.config.ts",
     "typecheck": "astro check"

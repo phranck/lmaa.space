@@ -56,6 +56,7 @@ scripts/*
 !scripts/lib/
 scripts/lib/*
 !scripts/lib/runtime-smoke.mjs
+!scripts/lib/brand-banner.mjs
 !scripts/lib/runtime-smoke.test.mjs
 !scripts/hooks/
 scripts/hooks/*
