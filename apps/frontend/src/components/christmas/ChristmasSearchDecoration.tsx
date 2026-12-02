@@ -44,7 +44,7 @@ const FLAME_HALO_LIFT = 13;
 /**
  * Path data of a candle flame, with the origin at the middle of the candle's
  * top. It reaches 25px up, which the room above the search in
- * `christmas.css` (`.lmaa-xmas-candle-room`) counts on.
+ * `christmas.css` (`.lmaa-xmas-search-room`) counts on.
  */
 const FLAME_PATH = "M0 -3 C-5.5 -7 -5 -14 0 -25 C5 -14 5.5 -7 0 -3 Z";
 
@@ -69,7 +69,12 @@ const TUCKED_STARS = [
   { inset: 6, y: 22, radius: 5 },
 ] as const;
 
-/** The two stars hanging from the box's bottom edge: inset from the side, thread length, radius and swing offset in seconds. */
+/**
+ * The two stars hanging from the box's bottom edge: inset from the side, thread
+ * length, radius and swing offset in seconds. The longer one reaches 39px
+ * under the box, which the room below the search in `christmas.css`
+ * (`.lmaa-xmas-search-room`) counts on.
+ */
 const HANGING_STARS = [
   { inset: 26, thread: 18, radius: 9, delay: 0 },
   { inset: 26, thread: 24, radius: 8, delay: -1.3 },

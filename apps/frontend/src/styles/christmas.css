@@ -1,5 +1,6 @@
 /* The Christmas decoration: the garland around the hero search with its Advent
-   candles, the snow over the hero, and the garland around the support prompt.
+   candles, and the garland around the support prompt. The snow over the hero
+   is a canvas (`HeroSnow.tsx`) and needs no styles.
 
    Light and dark blend through `--lmaa-xmas-dayness`, `1` in Papier and `0` in
    Salon. In the dark the bulbs glow through a screen blend. On paper that glow
@@ -15,13 +16,21 @@
   --lmaa-xmas-dayness: 0;
 }
 
-/* Room above the hero search for the candles and their flames. A candle stands
-   2px above the box and is 62px tall unburned, and its flame reaches 25px
-   higher (`advent-candle-geometry.ts`, `ChristmasOrnaments.tsx`). That makes
+/* Room around the hero search for its decoration.
+
+   Above, for the candles and their flames. A candle stands 2px above the box
+   and is 62px tall unburned, and its flame reaches 25px higher
+   (`advent-candle-geometry.ts`, `ChristmasSearchDecoration.tsx`). That makes
    89px, and the rest keeps the flames clear of the claim. It collapses with
-   the claim's own bottom margin, so it is the whole gap. */
-.lmaa-xmas-candle-room {
+   the claim's own bottom margin, so it is the whole gap.
+
+   Below, for the hanging stars, which reach 39px under the box
+   (`HANGING_STARS` in `ChristmasSearchDecoration.tsx`). Added to the hero's own
+   bottom padding, it keeps them clear of the photo credit in the hero's
+   bottom corner, which on a phone sits right under the box's end. */
+.lmaa-xmas-search-room {
   margin-top: 104px;
+  margin-bottom: 24px;
 }
 
 /* The garland is thousands of needle strokes. Its own compositor layer keeps
@@ -93,16 +102,6 @@
   animation: lmaa-xmas-flicker 1s ease-in-out infinite;
 }
 
-.lmaa-xmas-flake {
-  position: absolute;
-  top: -8px;
-  border-radius: 50%;
-  background: #fff;
-  animation:
-    lmaa-xmas-fall linear infinite,
-    lmaa-xmas-drift ease-in-out infinite alternate;
-}
-
 /* On paper a bulb blinks deeper, so the blinking still reads against white. */
 @keyframes lmaa-xmas-twinkle {
   0%,
@@ -166,21 +165,8 @@
   }
 }
 
-/* A flake falls past the bottom of the tallest hero, whatever the window. */
-@keyframes lmaa-xmas-fall {
-  to {
-    translate: 0 120vh;
-  }
-}
-
-@keyframes lmaa-xmas-drift {
-  to {
-    transform: translateX(18px);
-  }
-}
-
 /* Under reduced motion the decoration is a still picture: nothing blinks,
-   flickers, swings or glints, and no snow falls. */
+   flickers, swings or glints. */
 @media (prefers-reduced-motion: reduce) {
   .lmaa-xmas-glow,
   .lmaa-xmas-bulb,
@@ -188,9 +174,5 @@
   .lmaa-xmas-swing,
   .lmaa-xmas-flame {
     animation: none;
-  }
-
-  .lmaa-xmas-flake {
-    display: none;
   }
 }

@@ -1,6 +1,6 @@
 /**
  * A seeded random source for the Christmas decoration, so every render draws
- * the same garland, the same wax drips and the same snowflakes.
+ * the same garland and the same wax drips.
  */
 
 /** The increment of the mulberry32 generator. */
