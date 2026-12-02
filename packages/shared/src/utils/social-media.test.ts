@@ -85,6 +85,18 @@ describe("Tumblr social media support", () => {
   });
 });
 
+describe("Facebook short links on fb.me", () => {
+  it("detects an fb.me address as Facebook", () => {
+    expect(detectPlatformFromUrl("https://fb.me/42Keebs")).toBe("facebook");
+  });
+
+  it("normalizes an fb.me address to the profile it redirects to", () => {
+    expect(normalizeSocialMediaValue("facebook", "https://fb.me/42Keebs")).toBe(
+      "https://facebook.com/42Keebs",
+    );
+  });
+});
+
 describe("LinkedIn social media support", () => {
   it.each([
     "https://linkedin.com/in/foo",

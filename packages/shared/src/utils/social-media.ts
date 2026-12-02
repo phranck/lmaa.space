@@ -85,8 +85,23 @@ function isPinterestHost(host: string): boolean {
   return host.startsWith("pinterest.") || host.endsWith(".pinterest.com") || host === "pin.it";
 }
 
+/**
+ * Whether a host, already stripped of `www.`, belongs to Facebook.
+ *
+ * `fb.me` is Facebook's own short domain. `https://fb.me/<name>` answers with a
+ * redirect to `https://www.facebook.com/<name>`, so its path holds the same name
+ * a profile address holds.
+ *
+ * @param host - The host name, without a leading `www.`.
+ * @returns `true` for `facebook.com`, `fb.com`, `fb.me` and any subdomain of `facebook.com`.
+ */
 function isFacebookHost(host: string): boolean {
-  return host === "facebook.com" || host === "fb.com" || host.endsWith(".facebook.com");
+  return (
+    host === "facebook.com" ||
+    host === "fb.com" ||
+    host === "fb.me" ||
+    host.endsWith(".facebook.com")
+  );
 }
 
 function isLinkedinHost(host: string): boolean {
