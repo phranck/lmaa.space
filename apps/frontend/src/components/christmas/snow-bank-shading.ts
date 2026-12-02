@@ -1,7 +1,8 @@
 /**
  * Paints the snow bank pixel by pixel, so it shows volume: light on the slopes
- * that face the upper left, cool shade in its hollows, under its lips and
- * deeper inside it, a fine grain and a few sparkling crystals near its surface.
+ * that face the upper left, cool shade in its hollows, deeper inside it and on
+ * the underside of what hangs over the hero's edge, a fine grain and a few
+ * sparkling crystals near its surface.
  */
 
 import { hashToUnit } from "./seeded-random";
@@ -16,14 +17,14 @@ const SURFACE_COLOR: Color = [240, 244, 251];
 /** Snow facing the light, at the top of a slope rising to the right. */
 const LIT_COLOR: Color = [255, 255, 255];
 
-/** Snow facing away from the light, and the underside of a lip. */
+/** Snow facing away from the light. */
 const SHADE_COLOR: Color = [176, 194, 224];
+
+/** The underside of the snow hanging over the edge, turned away from all light. */
+const UNDERSIDE_COLOR: Color = [146, 166, 204];
 
 /** Snow deep inside the bank, lit only through the snow above it. */
 const DEEP_COLOR: Color = [202, 215, 236];
-
-/** Snow in the hollow under a lip, out of the light. */
-const HOLLOW_COLOR: Color = [128, 150, 192];
 
 /** Depth below the surface, in CSS pixels, at which the snow has turned to {@link DEEP_COLOR}. */
 const DEEP_FROM = 12;
@@ -43,17 +44,11 @@ const SLOPE_REACH = 3;
 /** Distance in CSS pixels to either side against which a hollow in the surface is measured. */
 const BEND_REACH = 8;
 
-/** Share of {@link HOLLOW_COLOR} at the surface of the hollow under a lip. */
-const HOLLOW_SHARE = 0.6;
+/** Height in CSS pixels of the shaded band along the underside of the snow hanging over the edge. */
+const UNDERSIDE_DEPTH = 4;
 
-/** Depth below the hollow's surface, in CSS pixels, over which its shade fades out. */
-const HOLLOW_SHADE_DEPTH = 5;
-
-/** Height in CSS pixels of the shaded band along a lip's underside. */
-const UNDERSIDE_DEPTH = 2;
-
-/** Share of {@link SHADE_COLOR} at the very underside of a lip. */
-const UNDERSIDE_SHARE = 0.6;
+/** Share of {@link UNDERSIDE_COLOR} at the very underside of the snow hanging over the edge. */
+const UNDERSIDE_SHARE = 0.85;
 
 /** Strength of the grain, in color steps to either side. */
 const GRAIN = 7;
@@ -85,7 +80,7 @@ export interface SnowStrip {
   readonly data: Uint8ClampedArray;
   /** Width in device pixels. */
   readonly width: number;
-  /** Height in device pixels; its bottom row lies on the hero's bottom edge. */
+  /** Height in device pixels; it reaches `SNOW_HANG_HEIGHT` below the hero's bottom edge. */
   readonly height: number;
 }
 
@@ -143,67 +138,54 @@ function lightAcross(tops: Float32Array, scale: number): Float32Array {
  *
  * @param strip - The strip, changed in place.
  * @param scale - Device pixels per CSS pixel.
+ * @param hangHeight - How far the strip reaches below the hero's bottom edge, in CSS pixels.
  * @param columnAt - The snow at a position in CSS pixels from the hero's left edge.
  */
 export function paintSnowStrip(
   strip: SnowStrip,
   scale: number,
+  hangHeight: number,
   columnAt: (x: number) => SnowColumn,
 ): void {
   const { data, width, height } = strip;
   const pixel = 1 / scale;
   const columns = Array.from({ length: width }, (_, column) => columnAt((column + 0.5) * pixel));
-  const tops = Float32Array.from(columns, ({ ground, lipTop }) => Math.max(ground, lipTop));
+  const tops = Float32Array.from(columns, ({ top }) => top);
   const light = lightAcross(tops, scale);
   for (let column = 0; column < width; column += 1) {
-    const { ground, lipBottom, lipTop } = columns[column];
-    const hasLip = lipTop > lipBottom;
-    const lipApart = hasLip && lipBottom > ground;
+    const { top, hang } = columns[column];
     for (let row = 0; row < height; row += 1) {
       const offset = (row * width + column) * BYTES_PER_PIXEL;
-      const rowTop = (height - row) * pixel;
+      // Heights count up from the hero's bottom edge, so the snow hanging over
+      // it lies below zero.
+      const rowTop = (height - row) * pixel - hangHeight;
       const rowBottom = rowTop - pixel;
-      const covered = Math.min(
-        1,
-        (overlap(rowBottom, rowTop, 0, ground) +
-          (lipApart ? overlap(rowBottom, rowTop, lipBottom, lipTop) : 0) +
-          (hasLip && !lipApart ? overlap(rowBottom, rowTop, ground, lipTop) : 0)) *
-          scale,
-      );
+      const covered = top > 0 ? Math.min(1, overlap(rowBottom, rowTop, -hang, top) * scale) : 0;
       if (covered === 0) {
         data[offset + 3] = 0;
         continue;
       }
       const middle = rowTop - pixel / 2;
-      const inLip = lipApart && middle >= lipBottom;
-      const underLip = lipApart && !inLip;
-      const depth = (inLip || !lipApart ? tops[column] : ground) - middle;
+      const depth = top - middle;
+      const aboveUnderside = middle + hang;
       let color = mix(
         SURFACE_COLOR,
         DEEP_COLOR,
         Math.sqrt(Math.min(1, Math.max(0, depth) / DEEP_FROM)),
       );
       const nearSurface = Math.max(0, 1 - depth / LIGHT_DEPTH);
-      if (!underLip && nearSurface > 0) {
+      if (nearSurface > 0) {
         const facing = light[column] * nearSurface;
         color = mix(color, facing > 0 ? LIT_COLOR : SHADE_COLOR, Math.abs(facing));
       }
-      if (underLip)
+      if (hang > 0 && aboveUnderside < UNDERSIDE_DEPTH)
         color = mix(
           color,
-          HOLLOW_COLOR,
-          HOLLOW_SHARE * Math.max(0, 1 - depth / HOLLOW_SHADE_DEPTH),
-        );
-      if (inLip && middle - lipBottom < UNDERSIDE_DEPTH)
-        color = mix(
-          color,
-          SHADE_COLOR,
-          UNDERSIDE_SHARE * (1 - (middle - lipBottom) / UNDERSIDE_DEPTH),
+          UNDERSIDE_COLOR,
+          UNDERSIDE_SHARE * (1 - aboveUnderside / UNDERSIDE_DEPTH),
         );
       const sparkles =
-        !underLip &&
-        depth < SPARKLE_DEPTH &&
-        hashToUnit(SPARKLE_SEED, column, row) < SPARKLE_CHANCE;
+        depth < SPARKLE_DEPTH && hashToUnit(SPARKLE_SEED, column, row) < SPARKLE_CHANCE;
       const grain = (hashToUnit(GRAIN_SEED, column, row) * 2 - 1) * GRAIN;
       data[offset] = sparkles ? CHANNEL_MAX : color[0] + grain;
       data[offset + 1] = sparkles ? CHANNEL_MAX : color[1] + grain;
