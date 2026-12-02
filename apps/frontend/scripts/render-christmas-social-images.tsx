@@ -33,12 +33,12 @@ import {
   GarlandGreens,
   GarlandLights,
   Gradients,
+  SatinBow,
 } from "../src/components/christmas/ChristmasOrnaments";
 import { buildGarland, GARLAND_REACH } from "../src/components/christmas/garland-geometry";
 import type { RoundedBox } from "../src/components/christmas/rounded-rect-contour";
 import {
   CandleFlames,
-  GarlandBow,
   GarlandStars,
   SEARCH_GARLAND_SEED,
 } from "../src/components/christmas/SearchTrimmings";
@@ -80,6 +80,9 @@ const FRAME_INSET = GARLAND_REACH * DECORATION_SCALE + EDGE_GAP;
 
 /** Corner radius of the garland's middle line, in image pixels. */
 const FRAME_RADIUS = 24;
+
+/** Height of the bow's knot from the garland's middle line, in the decoration's pixels; `0` sits it in the middle of the garland. */
+const BOW_ON_GARLAND_Y = 0;
 
 /** Width of the wordmark, narrower than on the default social image so the block fits inside the garland. */
 const WORDMARK_WIDTH = 440;
@@ -189,7 +192,7 @@ function ChristmasSocialImage({ banner, litCandles }: { banner: string; litCandl
         <GarlandStars box={box} candles={candles} id={GRADIENT_ID} />
         <g transform={onBottomEdge}>
           <CandleFlames candles={candles} id={GRADIENT_ID} />
-          <GarlandBow box={box} id={GRADIENT_ID} />
+          <SatinBow x={box.width / 2} y={BOW_ON_GARLAND_Y} id={GRADIENT_ID} />
         </g>
       </g>
     </svg>
