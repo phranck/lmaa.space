@@ -8,6 +8,9 @@ import "virtual:uno.css";
 import "./index.css";
 import App from "./App.tsx";
 import { ErrorBoundary } from "./components/app/ErrorBoundary.tsx";
+import { installStaleBuildReload } from "./lib/stale-build-reload.ts";
+
+installStaleBuildReload();
 
 const ReactQueryDevtools = import.meta.env.DEV
   ? lazy(() =>
