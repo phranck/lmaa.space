@@ -65,8 +65,10 @@ const jsonLd = {
 
 {/* The claim's last word is the one bold cut on the first screen. */}
 <BaseLayout jsonLd={jsonLd} fontPreloads={[barlowCondensed700Url]}>
-  <!-- Hero -->
-  <section class="relative overflow-hidden text-[var(--ds-photo-text)] bg-[var(--ds-color-ink)]">
+  <!-- Hero. It clips only its sides, so the Christmas snow can hang over its
+       bottom edge, and it lies on a layer of its own above the sections that
+       follow, which the snow hangs over. -->
+  <section class="relative z-1 overflow-x-clip text-[var(--ds-photo-text)] bg-[var(--ds-color-ink)]">
     {heroSrc && (
       <img
         src={heroSrc}

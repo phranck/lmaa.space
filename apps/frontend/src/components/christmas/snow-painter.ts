@@ -1,5 +1,5 @@
 import { paintSnowStrip } from "./snow-bank-shading";
-import { SNOW_STRIP_HEIGHT, type SnowColumn } from "./snow-bank-shape";
+import { SNOW_HANG_HEIGHT, SNOW_STRIP_HEIGHT, type SnowColumn } from "./snow-bank-shape";
 import type { Flake } from "./snowfall";
 
 /** Edge length of a flake sprite in device pixels; large enough for the biggest soft flake on a 2x screen. */
@@ -100,6 +100,9 @@ export function drawFlake(
   context.globalAlpha = 1;
 }
 
+/** Height of the bank's strip in CSS pixels: the bank above the hero's bottom edge and the snow hanging below it. */
+const STRIP_HEIGHT = SNOW_STRIP_HEIGHT + SNOW_HANG_HEIGHT;
+
 /** The bank drawn as a strip along the hero's bottom edge, painted anew from time to time and drawn every frame. */
 export interface SnowBankLayer {
   /**
@@ -119,7 +122,7 @@ export interface SnowBankLayer {
    * Draws the strip onto the snow canvas.
    *
    * @param context - The snow canvas, scaled to CSS pixels.
-   * @param height - Height of the hero in CSS pixels.
+   * @param height - Height of the hero in CSS pixels, where its bottom edge lies on the canvas.
    */
   draw(context: CanvasRenderingContext2D, height: number): void;
 }
@@ -141,16 +144,16 @@ export function createSnowBankLayer(): SnowBankLayer {
       width = newWidth;
       scale = newScale;
       canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.round(SNOW_STRIP_HEIGHT * scale);
+      canvas.height = Math.round(STRIP_HEIGHT * scale);
       strip = context?.createImageData(canvas.width, canvas.height) ?? null;
     },
     paint(columnAt) {
       if (!context || !strip) return;
-      paintSnowStrip(strip, scale, columnAt);
+      paintSnowStrip(strip, scale, SNOW_HANG_HEIGHT, columnAt);
       context.putImageData(strip, 0, 0);
     },
     draw(target, height) {
-      target.drawImage(canvas, 0, height - SNOW_STRIP_HEIGHT, width, SNOW_STRIP_HEIGHT);
+      target.drawImage(canvas, 0, height - SNOW_STRIP_HEIGHT, width, STRIP_HEIGHT);
     },
   };
 }

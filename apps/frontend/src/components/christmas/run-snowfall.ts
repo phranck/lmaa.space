@@ -1,5 +1,5 @@
 import { createSnowBank, depositSnow, resizeSnowBank, settleSnowBank } from "./snow-bank";
-import { createSnowDrift, snowColumnAt, snowTopOf } from "./snow-bank-shape";
+import { createSnowDrift, SNOW_HANG_HEIGHT, snowColumnAt } from "./snow-bank-shape";
 import { createFlakeSprites, createSnowBankLayer, drawFlake } from "./snow-painter";
 import {
   type Flake,
@@ -45,7 +45,7 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
   let width = 0;
   let height = 0;
   let bank = createSnowBank(0);
-  let drift = createSnowDrift(random, 0);
+  const drift = createSnowDrift(random);
   const bankLayer = createSnowBankLayer();
   let nextBankPaint = 0;
   let flakes: Flake[] = [];
@@ -56,13 +56,13 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
 
   const fit = () => {
     width = canvas.clientWidth;
-    height = canvas.clientHeight;
+    // The canvas reaches below the hero for the snow hanging over its edge.
+    height = canvas.clientHeight - SNOW_HANG_HEIGHT;
     const scale = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
     canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
+    canvas.height = Math.round(canvas.clientHeight * scale);
     context.setTransform(scale, 0, 0, scale, 0, 0);
     bank = resizeSnowBank(bank, width);
-    drift = createSnowDrift(random, width);
     bankLayer.fit(width, scale);
     nextBankPaint = 0;
     const count = flakeCount(width);
@@ -71,7 +71,7 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
   };
 
   /** Height of the snow's top at a position, where a flake comes to rest. */
-  const snowTopAt = (x: number) => snowTopOf(snowColumnAt(bank, drift, x));
+  const snowTopAt = (x: number) => snowColumnAt(bank, drift, x).top;
 
   const tick = (now: number) => {
     const elapsed = lastFrameAt
@@ -79,7 +79,7 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
       : 0;
     lastFrameAt = now;
     time += elapsed;
-    context.clearRect(0, 0, width, height);
+    context.clearRect(0, 0, width, height + SNOW_HANG_HEIGHT);
     if (time >= nextBankPaint) {
       bankLayer.paint((x) => snowColumnAt(bank, drift, x));
       nextBankPaint = time + BANK_PAINT_SECONDS;

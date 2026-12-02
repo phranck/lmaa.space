@@ -7,14 +7,16 @@ import type { SnowColumn } from "./snow-bank-shape";
 const WIDTH = 40;
 
 /** Height of the test strip in pixels. */
-const HEIGHT = 30;
+const HEIGHT = 40;
+
+/** How far the test strip reaches below the hero's edge, in pixels. */
+const HANG_ROOM = 10;
 
 /** Bytes per pixel in the strip. */
 const BYTES = 4;
 
-/** A level bank 20px deep, with a lip from 16 to 22 over a hollow 10 deep at columns 20 and right of it. */
-const columnAt = (x: number): SnowColumn =>
-  x < 20 ? { ground: 20, lipBottom: 0, lipTop: 0 } : { ground: 10, lipBottom: 16, lipTop: 22 };
+/** A level bank 20px deep, hanging 8px over the edge left of column 20 and not at all right of it. */
+const columnAt = (x: number): SnowColumn => ({ top: 20, hang: x < 20 ? 8 : 0 });
 
 /**
  * Paints the test strip.
@@ -27,17 +29,18 @@ function paint(): SnowStrip {
     width: WIDTH,
     height: HEIGHT,
   };
-  paintSnowStrip(strip, 1, columnAt);
+  paintSnowStrip(strip, 1, HANG_ROOM, columnAt);
   return strip;
 }
 
 /**
- * A pixel at a height above the strip's bottom.
+ * The pixel whose lower edge lies at a height above the hero's edge.
  *
+ * @param height - Height in pixels, below `0` for the snow hanging over the edge.
  * @returns Its red, green, blue and opacity.
  */
 function pixelAt(strip: SnowStrip, column: number, height: number): number[] {
-  const offset = ((HEIGHT - 1 - height) * WIDTH + column) * BYTES;
+  const offset = ((HEIGHT - 1 - HANG_ROOM - height) * WIDTH + column) * BYTES;
   return Array.from(strip.data.slice(offset, offset + BYTES));
 }
 
@@ -45,22 +48,23 @@ function pixelAt(strip: SnowStrip, column: number, height: number): number[] {
 const brightness = (pixel: number[]) => pixel[0] + pixel[1] + pixel[2];
 
 describe("paintSnowStrip", () => {
-  it("leaves the gap between a lip and the hollow under it clear", () => {
+  it("hangs the snow over the edge as far as the column says, and no further", () => {
     const strip = paint();
-    expect(pixelAt(strip, 30, 13)[3]).toBe(0);
-    expect(pixelAt(strip, 30, 18)[3]).toBeGreaterThan(200);
-    expect(pixelAt(strip, 30, 25)[3]).toBe(0);
+    expect(pixelAt(strip, 5, -8)[3]).toBeGreaterThan(200);
+    expect(pixelAt(strip, 5, -9)[3]).toBe(0);
+    expect(pixelAt(strip, 30, -1)[3]).toBe(0);
+    expect(pixelAt(strip, 30, 0)[3]).toBeGreaterThan(200);
   });
 
-  it("shades the hollow under a lip darker than snow lying open at the same depth", () => {
+  it("shades the underside of the hanging snow", () => {
     const strip = paint();
-    expect(brightness(pixelAt(strip, 30, 8))).toBeLessThan(brightness(pixelAt(strip, 5, 18)) - 60);
+    expect(brightness(pixelAt(strip, 5, -8))).toBeLessThan(brightness(pixelAt(strip, 5, -2)) - 60);
   });
 
   it("makes the bank bluer deep inside than at its surface", () => {
     const strip = paint();
-    const surface = pixelAt(strip, 5, 19);
-    const deep = pixelAt(strip, 5, 2);
+    const surface = pixelAt(strip, 30, 19);
+    const deep = pixelAt(strip, 30, 2);
     expect(deep[2] - deep[0]).toBeGreaterThan(surface[2] - surface[0]);
   });
 });

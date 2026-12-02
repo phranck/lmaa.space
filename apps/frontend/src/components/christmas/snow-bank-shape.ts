@@ -1,70 +1,24 @@
 /**
- * The shape the snow bank is drawn in: the smooth surface of its columns, a
- * fine ripple along it, and cornices, lips of snow that curl over the hollow
- * the wind scoops out beside them. The shape is only drawn; the snow itself
- * stays the column depths of `snow-bank.ts`.
+ * The shape the snow bank is drawn in: the smooth surface of its columns with
+ * a ripple of broad lumps and fine grain on top, and the snow hanging over the
+ * hero's bottom edge in irregular lobes, like snow over eaves. The shape is
+ * only drawn; the snow itself stays the column depths of `snow-bank.ts`.
  */
 
-import {
-  coinFlip,
-  hashToUnit,
-  type RandomSource,
-  randomInRange,
-  type Range,
-} from "./seeded-random";
+import { hashToUnit, type RandomSource } from "./seeded-random";
 import { BANK_COLUMN_WIDTH, BANK_MAX_DEPTH, type SnowBank } from "./snow-bank";
 
-/** Average distance between two cornices along the hero, in CSS pixels. */
-const CORNICE_SPACING = 170;
-
-/** Share of a cornice's slot at either end that it does not grow from, so neighbors keep apart. */
-const CORNICE_SLOT_MARGIN = 0.2;
-
-/** How far a cornice's lip reaches, as a multiple of the bank's depth at its root. */
-const CORNICE_REACH: Range = [1.1, 2.3];
-
-/** How heavy a cornice is against the others, as a factor on its thickness, rise and hollow. */
-const CORNICE_HEFT: Range = [0.7, 1.2];
-
-/** Depth of the bank at a cornice's root, in CSS pixels, below which it has no cornice yet. */
-const CORNICE_FROM_DEPTH = 6;
-
-/** Depth at a cornice's root, in CSS pixels, from which it has its full size; between {@link CORNICE_FROM_DEPTH} and this it grows outward. */
-const CORNICE_FULL_DEPTH = 16;
-
-/** Thickness of a lip at its root, as a share of the bank's depth there. */
-const LIP_THICKNESS = 0.42;
-
-/** Share of a lip's thickness it loses toward its tip. */
-const LIP_TAPER = 0.45;
-
-/** How far a lip's top swells above the surface in its middle, as a share of the depth at its root. */
-const LIP_SWELL = 0.16;
-
-/** How far a lip's tip droops below the surface, as a share of the depth at its root. */
-const LIP_DROOP = 0.12;
-
-/** Share of its reach from which a lip rounds off into its tip. */
-const LIP_ROUNDING_FROM = 0.75;
-
-/** Depth of the hollow under a lip, as a share of the depth at its root. Deeper than the tip is thick, so the photo shows through under it. */
-const HOLLOW_DEPTH = 0.55;
-
-/** Share of a lip's reach where the hollow under it starts. */
-const HOLLOW_FROM = 0.1;
-
-/** Share of a lip's reach where the hollow under it reaches its full depth. */
-const HOLLOW_FULL = 0.8;
-
-/** How far past a lip's tip the hollow runs out, as a share of the lip's reach. */
-const HOLLOW_RUNOUT = 0.5;
+/** Smooth noise along the hero: the distance between its crests and its height to either side, in CSS pixels. */
+interface NoiseLayer {
+  readonly wavelength: number;
+  readonly amplitude: number;
+}
 
 /**
- * The surface's ripple as layers of smooth noise, each with the distance
- * between its crests and its height to either side, in CSS pixels: a fine
- * grain, and broad lumps whose slopes catch the light.
+ * The surface's ripple as layers of smooth noise: a fine grain, and broad
+ * lumps whose slopes catch the light.
  */
-const RIPPLE_LAYERS: readonly { readonly wavelength: number; readonly amplitude: number }[] = [
+const RIPPLE_LAYERS: readonly NoiseLayer[] = [
   { wavelength: 9, amplitude: 0.6 },
   { wavelength: 34, amplitude: 1.4 },
 ];
@@ -76,69 +30,65 @@ const RIPPLE_HEIGHT = RIPPLE_LAYERS.reduce((sum, layer) => sum + layer.amplitude
 const RIPPLE_FULL_DEPTH = 10;
 
 /**
- * Height of the strip the bank is drawn in, in CSS pixels, measured up from
- * the hero's bottom edge: the deepest bank with a swelling lip and a ripple.
+ * The lobes the snow hangs over the edge in, as layers of smooth noise:
+ * rounded lobes a hand's width apart, and a slow swell that lets some stretches
+ * hang further than others. The amplitudes are shares of {@link LOBE_RANGE}.
  */
-export const SNOW_STRIP_HEIGHT = Math.ceil(BANK_MAX_DEPTH * (1 + LIP_SWELL) + RIPPLE_HEIGHT) + 1;
+const LOBE_LAYERS: readonly NoiseLayer[] = [
+  { wavelength: 22, amplitude: 0.65 },
+  { wavelength: 70, amplitude: 0.35 },
+];
 
-/** One cornice: where its lip grows from, which way it reaches, and how far and heavy it is. */
-export interface Cornice {
-  /** Its root, in CSS pixels from the hero's left edge. */
-  readonly x: number;
-  /** Which way its lip reaches: `1` to the right, `-1` to the left. */
-  readonly direction: 1 | -1;
-  /** Its reach as a multiple of the bank's depth at its root, within {@link CORNICE_REACH}. */
-  readonly reach: number;
-  /** Its heft, within {@link CORNICE_HEFT}. */
-  readonly heft: number;
-}
+/** The sum of the lobe layers' amplitudes, which their noise spans to either side of its middle. */
+const LOBE_RANGE = LOBE_LAYERS.reduce((sum, layer) => sum + layer.amplitude, 0);
+
+/** Share of the longest hang that the shortest lobe still hangs, so the edge is never bare under a deep bank. */
+const LOBE_FLOOR = 0.15;
+
+/** How far the snow hangs over the edge at its longest lobe, as a share of the bank's depth above it. */
+const HANG_SHARE = 0.7;
+
+/** Depth of the bank in CSS pixels below which no snow hangs over the edge yet. */
+const HANG_FROM_DEPTH = 4;
+
+/** Depth of the bank in CSS pixels from which the snow hangs over the edge as far as {@link HANG_SHARE} lets it; between {@link HANG_FROM_DEPTH} and this it creeps over. */
+const HANG_FULL_DEPTH = 16;
+
+/** Height of the strip the bank is drawn in above the hero's bottom edge, in CSS pixels: the deepest bank with its ripple. */
+export const SNOW_STRIP_HEIGHT = Math.ceil(BANK_MAX_DEPTH + RIPPLE_HEIGHT) + 1;
+
+/** How far below the hero's bottom edge the snow can hang, in CSS pixels; the snow canvas reaches this far out of the hero. */
+export const SNOW_HANG_HEIGHT = Math.ceil(BANK_MAX_DEPTH * HANG_SHARE) + 1;
+
+/** Upper end of a drift's seed, so it stays a safe integer for the hash. */
+const SEED_RANGE = 2 ** 30;
 
 /** What gives one visit's bank its own irregular shape. */
 export interface SnowDrift {
-  /** The cornices, from left to right. */
-  readonly cornices: readonly Cornice[];
-  /** Seed of the surface's ripple. */
-  readonly rippleSeed: number;
+  /** Seed of the surface's ripple and of the lobes over the edge, `0` up to {@link SEED_RANGE}. */
+  readonly seed: number;
 }
 
 /**
- * The snow at one position across the hero, as heights in CSS pixels above
- * its bottom edge: solid ground up to {@link ground}, and a lip from
- * {@link lipBottom} to {@link lipTop}. Where `lipTop` is not above
- * `lipBottom` there is no lip; where `lipBottom` is above `ground` the photo
- * shows through between the two.
+ * The snow at one position across the hero, in CSS pixels from its bottom
+ * edge: it reaches up to {@link top} and hangs down to {@link hang} below the
+ * edge.
  */
 export interface SnowColumn {
-  /** Top of the solid snow, `0` or more. */
-  readonly ground: number;
-  /** Underside of the lip. */
-  readonly lipBottom: number;
-  /** Top of the lip. */
-  readonly lipTop: number;
+  /** Height of the snow's top above the edge, `0` or more. */
+  readonly top: number;
+  /** How far the snow hangs below the edge, `0` or more. */
+  readonly hang: number;
 }
 
 /**
- * Places a visit's cornices, one in each slot of about
- * {@link CORNICE_SPACING} along the hero, each at a random spot, reaching a
- * random way.
+ * Draws a visit's drift.
  *
- * @param random - The source, advanced by four per cornice and one more.
- * @param width - Width of the hero in CSS pixels.
+ * @param random - The source, advanced by one.
  * @returns The drift.
  */
-export function createSnowDrift(random: RandomSource, width: number): SnowDrift {
-  const count = Math.max(1, Math.round(width / CORNICE_SPACING));
-  const slot = width / count;
-  const cornices = Array.from({ length: count }, (_, index): Cornice => {
-    const spot = CORNICE_SLOT_MARGIN + random() * (1 - 2 * CORNICE_SLOT_MARGIN);
-    return {
-      x: (index + spot) * slot,
-      direction: coinFlip(random) ? 1 : -1,
-      reach: randomInRange(random, CORNICE_REACH),
-      heft: randomInRange(random, CORNICE_HEFT),
-    };
-  });
-  return { cornices, rippleSeed: Math.floor(random() * CORNICE_SPACING * width) };
+export function createSnowDrift(random: RandomSource): SnowDrift {
+  return { seed: Math.floor(random() * SEED_RANGE) };
 }
 
 /**
@@ -171,15 +121,15 @@ function ease(share: number): number {
 }
 
 /**
- * The surface's ripple at a position: the sum of {@link RIPPLE_LAYERS}, each
- * smooth noise with its own seed.
+ * Smooth noise at a position: the sum of its layers, each with a seed of its own.
  *
- * @param seed - The drift's ripple seed.
+ * @param layers - The layers.
+ * @param seed - The drift's seed, offset per kind of noise so ripple and lobes differ.
  * @param x - Position in CSS pixels.
- * @returns A height in CSS pixels, at most {@link RIPPLE_HEIGHT} to either side.
+ * @returns A sum of at most the layers' amplitudes to either side.
  */
-function rippleAt(seed: number, x: number): number {
-  return RIPPLE_LAYERS.reduce((sum, { wavelength, amplitude }, layer) => {
+function noiseAt(layers: readonly NoiseLayer[], seed: number, x: number): number {
+  return layers.reduce((sum, { wavelength, amplitude }, layer) => {
     const position = x / wavelength;
     const index = Math.floor(position);
     const blend = ease(position - index);
@@ -190,65 +140,20 @@ function rippleAt(seed: number, x: number): number {
 }
 
 /**
- * Depth of the hollow under and past a lip at a point along it.
- *
- * @param along - Distance from the root as a share of the lip's reach, `0` to `1 + HOLLOW_RUNOUT`.
- * @returns Share of the full hollow, from `0` to `1`.
- */
-function hollowAt(along: number): number {
-  if (along <= 1) return ease((along - HOLLOW_FROM) / (HOLLOW_FULL - HOLLOW_FROM));
-  return 1 - ease((along - 1) / HOLLOW_RUNOUT);
-}
-
-/**
  * The snow at a position across the hero: the smooth surface with its ripple,
- * lowered by the hollow of any cornice reaching over it, and that cornice's
- * lip above. Where two cornices meet, the deeper hollow and the higher lip win.
+ * and the lobe it hangs over the edge with. A bank shallower than
+ * {@link HANG_FROM_DEPTH} lies on the edge without hanging over it.
  *
  * @param bank - The bank.
- * @param drift - The visit's cornices and ripple.
+ * @param drift - The visit's drift.
  * @param x - Position in CSS pixels from the left edge.
- * @returns The ground and the lip there.
+ * @returns The snow's top and its hang.
  */
 export function snowColumnAt(bank: SnowBank, drift: SnowDrift, x: number): SnowColumn {
   const depth = smoothDepthAt(bank, x);
-  const surface = Math.max(
-    0,
-    depth + rippleAt(drift.rippleSeed, x) * Math.min(1, depth / RIPPLE_FULL_DEPTH),
-  );
-  let ground = surface;
-  let lipBottom = 0;
-  let lipTop = 0;
-  for (const cornice of drift.cornices) {
-    const rootDepth = smoothDepthAt(bank, cornice.x);
-    const growth = ease(
-      (rootDepth - CORNICE_FROM_DEPTH) / (CORNICE_FULL_DEPTH - CORNICE_FROM_DEPTH),
-    );
-    if (growth === 0) continue;
-    const size = rootDepth * growth * cornice.heft;
-    const along = ((x - cornice.x) * cornice.direction) / (cornice.reach * rootDepth * growth);
-    if (along < 0 || along > 1 + HOLLOW_RUNOUT) continue;
-    ground = Math.min(ground, surface - hollowAt(along) * HOLLOW_DEPTH * size);
-    if (along > 1) continue;
-    const top = surface + (Math.sin(Math.PI * along) * LIP_SWELL - along ** 3 * LIP_DROOP) * size;
-    const thickness = LIP_THICKNESS * size * (1 - LIP_TAPER * along);
-    const rounding = Math.max(0, (along - LIP_ROUNDING_FROM) / (1 - LIP_ROUNDING_FROM));
-    const half = (thickness / 2) * Math.sqrt(1 - rounding * rounding);
-    const middle = top - thickness / 2;
-    if (middle + half > lipTop) {
-      lipTop = middle + half;
-      lipBottom = middle - half;
-    }
-  }
-  return { ground: Math.max(0, ground), lipBottom, lipTop };
-}
-
-/**
- * Height of the snow's top at a position, where a flake comes to rest.
- *
- * @param column - The snow there.
- * @returns Height in CSS pixels above the hero's bottom edge.
- */
-export function snowTopOf(column: SnowColumn): number {
-  return Math.max(column.ground, column.lipTop);
+  const ripple = noiseAt(RIPPLE_LAYERS, drift.seed, x) * Math.min(1, depth / RIPPLE_FULL_DEPTH);
+  const growth = ease((depth - HANG_FROM_DEPTH) / (HANG_FULL_DEPTH - HANG_FROM_DEPTH));
+  const lobe = (noiseAt(LOBE_LAYERS, drift.seed + RIPPLE_LAYERS.length, x) / LOBE_RANGE + 1) / 2;
+  const hang = growth * depth * HANG_SHARE * (LOBE_FLOOR + (1 - LOBE_FLOOR) * lobe);
+  return { top: Math.max(0, depth + ripple), hang };
 }
