@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   BANK_COLUMN_WIDTH,
   BANK_MAX_DEPTH,
-  bankDepthAt,
   createSnowBank,
   depositSnow,
   resizeSnowBank,
@@ -28,8 +27,8 @@ describe("depositSnow", () => {
     const bank = createSnowBank(WIDTH);
     depositSnow(bank, 50, 3, 20);
     expect(snowIn(bank.depths)).toBeCloseTo(20, 4);
-    expect(bankDepthAt(bank, 50)).toBeGreaterThan(bankDepthAt(bank, 46));
-    expect(bankDepthAt(bank, 30)).toBe(0);
+    expect(bank.depths[25]).toBeGreaterThan(bank.depths[23]);
+    expect(bank.depths[15]).toBe(0);
   });
 
   it("stops a column at the deepest the bank grows", () => {
@@ -68,8 +67,8 @@ describe("resizeSnowBank", () => {
     bank.depths[0] = 4;
     const wider = resizeSnowBank(bank, WIDTH * 2);
     expect(wider.depths).toHaveLength((WIDTH * 2) / BANK_COLUMN_WIDTH);
-    expect(bankDepthAt(wider, 0)).toBe(4);
-    expect(bankDepthAt(wider, 3)).toBe(4);
-    expect(bankDepthAt(wider, 4)).toBe(0);
+    expect(wider.depths[0]).toBe(4);
+    expect(wider.depths[1]).toBe(4);
+    expect(wider.depths[2]).toBe(0);
   });
 });

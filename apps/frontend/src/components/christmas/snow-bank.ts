@@ -70,19 +70,6 @@ export function resizeSnowBank(bank: SnowBank, width: number): SnowBank {
 }
 
 /**
- * Depth of the bank under a horizontal position.
- *
- * @param bank - The bank.
- * @param x - Position in CSS pixels from the hero's left edge. Positions outside the hero read the nearest edge column.
- * @returns Depth in CSS pixels.
- */
-export function bankDepthAt(bank: SnowBank, x: number): number {
-  const { depths } = bank;
-  const index = Math.floor(x / BANK_COLUMN_WIDTH);
-  return depths[Math.min(depths.length - 1, Math.max(0, index))];
-}
-
-/**
  * Lays a landed flake's snow onto the bank, heaped in the middle of its
  * footprint and thinning toward the sides. Columns that reach
  * {@link BANK_MAX_DEPTH} take no more, and snow beyond the hero's edges is lost.
