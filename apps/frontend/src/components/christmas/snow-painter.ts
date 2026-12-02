@@ -1,4 +1,5 @@
-import { BANK_COLUMN_WIDTH, type SnowBank } from "./snow-bank";
+import { paintSnowStrip } from "./snow-bank-shading";
+import { SNOW_STRIP_HEIGHT, type SnowColumn } from "./snow-bank-shape";
 import type { Flake } from "./snowfall";
 
 /** Edge length of a flake sprite in device pixels; large enough for the biggest soft flake on a 2x screen. */
@@ -18,18 +19,6 @@ const SOFT_SPREAD = 1;
 
 /** Diameter beyond which a soft flake spreads, in CSS pixels. */
 const SOFT_SPREAD_FROM = 2;
-
-/** Color of the bank's surface, fresh snow catching the light. */
-const BANK_TOP_COLOR = "rgb(255 255 255 / 0.96)";
-
-/** Color of the bank at the hero's bottom edge, snow in its own shade. */
-const BANK_BOTTOM_COLOR = "rgb(206 219 236 / 0.96)";
-
-/** Color of the bright rim along the bank's surface. */
-const BANK_RIM_COLOR = "rgb(255 255 255 / 0.9)";
-
-/** Width of the bank's rim in CSS pixels. */
-const BANK_RIM_WIDTH = 1;
 
 /** The two sprites a flake is drawn with. */
 export interface FlakeSprites {
@@ -111,68 +100,57 @@ export function drawFlake(
   context.globalAlpha = 1;
 }
 
-/**
- * Traces the bank's surface from the left edge to the right as a smooth
- * curve through the middles of its columns.
- *
- * @param context - The snow canvas, with a path begun.
- * @param depths - The bank's column depths.
- * @param height - Height of the hero in CSS pixels.
- */
-function traceSurface(
-  context: CanvasRenderingContext2D,
-  depths: Float32Array,
-  height: number,
-): void {
-  const surface = (index: number) => height - depths[index];
-  const center = (index: number) => (index + 0.5) * BANK_COLUMN_WIDTH;
-  context.lineTo(0, surface(0));
-  for (let index = 0; index < depths.length - 1; index += 1) {
-    context.quadraticCurveTo(
-      center(index),
-      surface(index),
-      (center(index) + center(index + 1)) / 2,
-      (surface(index) + surface(index + 1)) / 2,
-    );
-  }
-  context.lineTo(depths.length * BANK_COLUMN_WIDTH, surface(depths.length - 1));
+/** The bank drawn as a strip along the hero's bottom edge, painted anew from time to time and drawn every frame. */
+export interface SnowBankLayer {
+  /**
+   * Sizes the strip for the hero.
+   *
+   * @param width - Width of the hero in CSS pixels.
+   * @param scale - Device pixels per CSS pixel.
+   */
+  fit(width: number, scale: number): void;
+  /**
+   * Paints the bank into the strip.
+   *
+   * @param columnAt - The snow at a position in CSS pixels from the hero's left edge.
+   */
+  paint(columnAt: (x: number) => SnowColumn): void;
+  /**
+   * Draws the strip onto the snow canvas.
+   *
+   * @param context - The snow canvas, scaled to CSS pixels.
+   * @param height - Height of the hero in CSS pixels.
+   */
+  draw(context: CanvasRenderingContext2D, height: number): void;
 }
 
 /**
- * Draws the bank along the hero's bottom edge: white at its surface, shading
- * to a cool blue toward the bottom, with a bright rim along the top.
+ * Creates the bank's strip on a canvas of its own. Painting shades every pixel,
+ * so it runs less often than the frames, which only copy the strip.
  *
- * @param context - The snow canvas, scaled to CSS pixels.
- * @param bank - The bank.
- * @param height - Height of the hero in CSS pixels.
+ * @returns The layer, empty until it is fitted.
  */
-export function drawSnowBank(
-  context: CanvasRenderingContext2D,
-  bank: SnowBank,
-  height: number,
-): void {
-  const { depths } = bank;
-  const deepest = depths.reduce((deepestSoFar, depth) => Math.max(deepestSoFar, depth), 0);
-  if (deepest === 0) return;
-  const right = depths.length * BANK_COLUMN_WIDTH;
-
-  // The shade spans the bank as deep as it is, so a thin first layer is white
-  // rather than the blue of a full bank's bottom.
-  const shade = context.createLinearGradient(0, height - deepest, 0, height);
-  shade.addColorStop(0, BANK_TOP_COLOR);
-  shade.addColorStop(1, BANK_BOTTOM_COLOR);
-  context.beginPath();
-  context.moveTo(0, height);
-  traceSurface(context, depths, height);
-  context.lineTo(right, height);
-  context.closePath();
-  context.fillStyle = shade;
-  context.fill();
-
-  context.beginPath();
-  context.moveTo(0, height - depths[0]);
-  traceSurface(context, depths, height);
-  context.strokeStyle = BANK_RIM_COLOR;
-  context.lineWidth = BANK_RIM_WIDTH;
-  context.stroke();
+export function createSnowBankLayer(): SnowBankLayer {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  let strip: ImageData | null = null;
+  let width = 0;
+  let scale = 1;
+  return {
+    fit(newWidth, newScale) {
+      width = newWidth;
+      scale = newScale;
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.round(SNOW_STRIP_HEIGHT * scale);
+      strip = context?.createImageData(canvas.width, canvas.height) ?? null;
+    },
+    paint(columnAt) {
+      if (!context || !strip) return;
+      paintSnowStrip(strip, scale, columnAt);
+      context.putImageData(strip, 0, 0);
+    },
+    draw(target, height) {
+      target.drawImage(canvas, 0, height - SNOW_STRIP_HEIGHT, width, SNOW_STRIP_HEIGHT);
+    },
+  };
 }

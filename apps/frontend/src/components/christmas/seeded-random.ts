@@ -35,6 +35,32 @@ export function seededRandom(seed: number): RandomSource {
   };
 }
 
+/** First multiplier of {@link hashToUnit}'s integer mix. */
+const HASH_MULTIPLIER_A = 0x2c1b3c6d;
+
+/** Second multiplier of {@link hashToUnit}'s integer mix. */
+const HASH_MULTIPLIER_B = 0x297a2d39;
+
+/** Multiplier that spreads a second coordinate before it joins the first in {@link hashToUnit}. */
+const HASH_SECOND_COORDINATE = 0x9e3779b1;
+
+/**
+ * A number in `[0, 1)` that depends only on its inputs, for patterns fixed in
+ * place such as the grain of the snow, where a sequence would shift whenever
+ * one more value is drawn.
+ *
+ * @param seed - Any integer; different seeds give unrelated patterns.
+ * @param first - An integer coordinate.
+ * @param second - A second integer coordinate, `0` for a pattern along a line.
+ * @returns The same number for the same inputs on every machine.
+ */
+export function hashToUnit(seed: number, first: number, second = 0): number {
+  let value = seed ^ first ^ Math.imul(second, HASH_SECOND_COORDINATE);
+  value = Math.imul(value ^ (value >>> 16), HASH_MULTIPLIER_A);
+  value = Math.imul(value ^ (value >>> 15), HASH_MULTIPLIER_B);
+  return ((value ^ (value >>> 15)) >>> 0) / UINT32_RANGE;
+}
+
 /**
  * Draws a number centered on zero, for a spread to either side.
  *

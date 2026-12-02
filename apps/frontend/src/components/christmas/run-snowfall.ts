@@ -1,11 +1,6 @@
-import {
-  bankDepthAt,
-  createSnowBank,
-  depositSnow,
-  resizeSnowBank,
-  settleSnowBank,
-} from "./snow-bank";
-import { createFlakeSprites, drawFlake, drawSnowBank } from "./snow-painter";
+import { createSnowBank, depositSnow, resizeSnowBank, settleSnowBank } from "./snow-bank";
+import { createSnowDrift, snowColumnAt, snowTopOf } from "./snow-bank-shape";
+import { createFlakeSprites, createSnowBankLayer, drawFlake } from "./snow-painter";
 import {
   type Flake,
   FLAKE_REST_SECONDS,
@@ -22,6 +17,9 @@ const MAX_PIXEL_RATIO = 2;
 
 /** Longest stretch one frame advances the snow, in seconds, so a tab coming back from the background does not jump. */
 const MAX_FRAME_SECONDS = 0.1;
+
+/** Time between two paintings of the bank, in seconds; it grows too slowly for more to show. */
+const BANK_PAINT_SECONDS = 0.1;
 
 /** Milliseconds per second, to turn the frame clock into seconds. */
 const MS_PER_SECOND = 1000;
@@ -47,6 +45,9 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
   let width = 0;
   let height = 0;
   let bank = createSnowBank(0);
+  let drift = createSnowDrift(random, 0);
+  const bankLayer = createSnowBankLayer();
+  let nextBankPaint = 0;
   let flakes: Flake[] = [];
   let lying: LyingFlake[] = [];
   let frame = 0;
@@ -61,10 +62,16 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
     canvas.height = Math.round(height * scale);
     context.setTransform(scale, 0, 0, scale, 0, 0);
     bank = resizeSnowBank(bank, width);
+    drift = createSnowDrift(random, width);
+    bankLayer.fit(width, scale);
+    nextBankPaint = 0;
     const count = flakeCount(width);
     flakes = flakes.slice(0, count);
     while (flakes.length < count) flakes.push(spawnFlake(random, width, random() * height));
   };
+
+  /** Height of the snow's top at a position, where a flake comes to rest. */
+  const snowTopAt = (x: number) => snowTopOf(snowColumnAt(bank, drift, x));
 
   const tick = (now: number) => {
     const elapsed = lastFrameAt
@@ -73,7 +80,11 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
     lastFrameAt = now;
     time += elapsed;
     context.clearRect(0, 0, width, height);
-    drawSnowBank(context, bank, height);
+    if (time >= nextBankPaint) {
+      bankLayer.paint((x) => snowColumnAt(bank, drift, x));
+      nextBankPaint = time + BANK_PAINT_SECONDS;
+    }
+    bankLayer.draw(context, height);
     lying = lying.filter((resting) => {
       const merging = Math.min(elapsed, FLAKE_REST_SECONDS - resting.age);
       depositSnow(
@@ -87,7 +98,7 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
       if (left <= 0) return false;
       // It sinks into the bank as it merges, its center going from one radius
       // above the surface down to the surface.
-      const surface = height - bankDepthAt(bank, resting.x);
+      const surface = height - snowTopAt(resting.x);
       drawFlake(
         context,
         sprites,
@@ -101,7 +112,7 @@ export function runSnowfall(canvas: HTMLCanvasElement): () => void {
     flakes.forEach((flake, index) => {
       flake.y += flake.speed * elapsed;
       const x = flakeX(flake, time);
-      if (flake.y + flake.radius >= height - bankDepthAt(bank, x)) {
+      if (flake.y + flake.radius >= height - snowTopAt(x)) {
         lying.push({ flake, x, age: 0 });
         flakes[index] = spawnFlake(random, width, -flake.radius);
         return;
