@@ -34,8 +34,24 @@ server {
         proxy_pass $backend_origin;
     }
 
+    # Built chunks carry a content hash in their names and never change, so they
+    # are cached for good. A name that is not on disk belongs to an earlier
+    # build and answers 404. Falling through to index.html would hand the
+    # browser HTML for a module script, and with the lifetime set here it would
+    # keep that HTML under the chunk's name. The open tab recovers through
+    # src/lib/stale-build-reload.ts. `expires` sets Cache-Control without an
+    # `add_header`, which would drop the server's security headers in this
+    # location.
+    location /assets/ {
+        try_files $uri =404;
+        expires max;
+    }
+
+    # index.html names the chunks of the current build, so the browser asks
+    # again on every load instead of reusing a copy from before a deployment.
     location / {
         try_files $uri $uri/ /index.html;
+        expires epoch;
     }
 
     access_log syslog:server=unix:/dev/log,facility=local1,tag=nginx,severity=info default_short;
