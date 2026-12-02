@@ -446,6 +446,24 @@ function normalizeTumblr(input: string): string | null {
   return `https://${handle}.tumblr.com`;
 }
 
+/**
+ * Path prefixes of LinkedIn pages whose address is kept as it stands: a person
+ * under `/in/`, a company under `/company/`, and a company's showcase page
+ * under `/showcase/`.
+ */
+const LINKEDIN_PAGE_PREFIXES = ["/in/", "/company/", "/showcase/"] as const;
+
+/**
+ * Canonicalises a LinkedIn address.
+ *
+ * Any LinkedIn host is accepted, including country hosts such as
+ * `de.linkedin.com`. A path under one of {@link LINKEDIN_PAGE_PREFIXES} is kept,
+ * and a single segment that is not a reserved path is read as a person's vanity
+ * address under `/in/`.
+ *
+ * @param input - A LinkedIn URL, or a bare handle.
+ * @returns The address on `https://linkedin.com`, or `null` when it names no profile or page.
+ */
 function normalizeLinkedin(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
@@ -456,8 +474,7 @@ function normalizeLinkedin(input: string): string | null {
     if (!isLinkedinHost(host)) return null;
     const path = stripTrailingSlash(url.pathname);
 
-    // /in/slug or /company/slug
-    if (path.startsWith("/in/") || path.startsWith("/company/")) {
+    if (LINKEDIN_PAGE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
       return `https://linkedin.com${path}`;
     }
 
