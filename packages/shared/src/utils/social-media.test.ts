@@ -102,6 +102,7 @@ describe("LinkedIn social media support", () => {
     "https://linkedin.com/in/foo",
     "https://www.linkedin.com/company/bar",
     "https://linkedin.com/stefaniegrunwald",
+    "https://de.linkedin.com/showcase/regenbogen-online-de",
   ])("detects LinkedIn URLs from %s", (url) => {
     expect(detectPlatformFromUrl(url)).toBe("linkedin");
   });
@@ -112,6 +113,10 @@ describe("LinkedIn social media support", () => {
     ["https://linkedin.com/company/bar", "https://linkedin.com/company/bar"],
     ["https://linkedin.com/stefaniegrunwald", "https://linkedin.com/in/stefaniegrunwald"],
     ["https://www.linkedin.com/stefaniegrunwald/", "https://linkedin.com/in/stefaniegrunwald"],
+    [
+      "https://de.linkedin.com/showcase/regenbogen-online-de",
+      "https://linkedin.com/showcase/regenbogen-online-de",
+    ],
     ["foo", "https://linkedin.com/in/foo"],
     ["@foo", "https://linkedin.com/in/foo"],
   ])("normalizes %s", (input, expected) => {
