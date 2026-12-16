@@ -1154,8 +1154,8 @@ it("explains basic Markdown and rejects invalid descriptions without submitting"
     view.dispatch({ changes: { from: 0, insert: "x".repeat(5001) } });
   });
   expect(view.state.doc.toString()).toBe("- Eins\n- ");
-  const help = document.getElementById(field.getAttribute("aria-describedby") ?? "");
-  expect(help?.textContent).toContain("++unterstrichen++");
+  expect(section.queryByText(/Listen mit|Keine Links, Bilder/)).toBeNull();
+  expect(field.hasAttribute("aria-describedby")).toBe(false);
   expect(payload(legacy, { ...draftOf(legacy), name: "Neu" })).toEqual({
     revision: shop.revision,
     name: "Neu",

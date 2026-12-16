@@ -44,7 +44,6 @@ import { MarkdownShortcodeReference } from "./MarkdownShortcodeReference.tsx";
 export interface MarkdownEditorProps {
   mode?: "full" | "shop-description";
   labelledBy?: string;
-  describedBy?: string;
   maxLength?: number;
   id?: string;
   value: string;
@@ -753,7 +752,6 @@ function HintsBar({
 export function MarkdownEditorCore({
   mode = "full",
   labelledBy,
-  describedBy,
   maxLength,
   id,
   value,
@@ -810,14 +808,7 @@ export function MarkdownEditorCore({
     () => [
       ...(!shop && showLineNumbers ? [lineNumbers()] : []),
       ...(!shop && showWhitespace ? [highlightWhitespace(), highlightLineEnds] : []),
-      ...(labelledBy || describedBy
-        ? [
-            EditorView.contentAttributes.of({
-              ...(labelledBy ? { "aria-labelledby": labelledBy } : {}),
-              ...(describedBy ? { "aria-describedby": describedBy } : {}),
-            }),
-          ]
-        : []),
+      ...(labelledBy ? [EditorView.contentAttributes.of({ "aria-labelledby": labelledBy })] : []),
       ...(maxLength !== undefined
         ? [
             EditorState.changeFilter.of(
@@ -859,7 +850,6 @@ export function MarkdownEditorCore({
     [
       shop,
       labelledBy,
-      describedBy,
       maxLength,
       wrapper,
       onPaste,

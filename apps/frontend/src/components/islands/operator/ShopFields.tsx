@@ -153,7 +153,6 @@ export function ShopFields({
   upload,
 }: Props) {
   const descriptionLabel = useId();
-  const descriptionHelp = useId();
   const h = value.headquarters;
   const image = preview ?? value.logo ?? fallback;
   const address = (
@@ -270,20 +269,12 @@ export function ShopFields({
           <MarkdownEditor
             mode="shop-description"
             labelledBy={descriptionLabel}
-            describedBy={descriptionHelp}
             rows={7}
             maxLength={5000}
             className="w-full min-w-0"
             value={value.description}
             onChange={(description) => update({ description })}
           />
-          <p
-            id={descriptionHelp}
-            className="mt-1 text-xs leading-relaxed text-[var(--ds-text-muted)]"
-          >
-            **fett**, _kursiv_, ++unterstrichen++. Listen mit „- “ oder „1. “ beginnen. Keine Links,
-            Bilder, Tabellen oder HTML.
-          </p>
         </div>
         <label className={fieldLayout}>
           <span className={fieldLabel}>Marken oder Produkte (ein Eintrag pro Zeile)</span>
