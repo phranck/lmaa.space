@@ -54,6 +54,7 @@ jobs:
       # The checks under scripts/ guard what reaches production, so their own
       # tests run here as well.
       - run: npm run test:scripts
+      - run: node --test .github/actions/zerops-deploy/prepare-bindings.test.mjs
 
   # Which services a change can actually reach. The workspace graph decides it:
   # backend depends on contracts and shared, website and dashboard additionally
@@ -110,6 +111,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Prepare optional operator bindings for backend initialization
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          OPERATOR_TEMPLATE_BINDINGS: ${{ secrets.OPERATOR_TEMPLATE_BINDINGS }}
+        run: node .github/actions/zerops-deploy/prepare-bindings.mjs
       - uses: ./.github/actions/zerops-deploy
         with:
           access-token: ${{ secrets.ZEROPS_TOKEN }}
