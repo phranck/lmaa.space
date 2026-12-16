@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -16,76 +18,108 @@ const history: unknown[][] = [];
 const past = new Date(Date.now() - 1200000).toISOString();
 const queries: { sql: string; params: unknown[] }[] = [];
 const shopUrl = "https://shop.example.test";
-const fixture = drizzle(async (sql, params) => {
-  queries.push({ sql, params });
-  if (sql.includes('from "email_templates"'))
-    return {
-      rows: [
-        [
-          1,
-          "Invitation",
-          "Invitation",
-          null,
-          null,
-          "Invitation",
-          null,
-          null,
-          true,
-          new Date(),
-          new Date(),
-        ],
-      ],
-    };
-  if (sql.startsWith('insert into "operator_mail"')) {
-    history.push(params);
-    return { rows: [] };
-  }
-  if (sql.startsWith('insert into "operator_profiles"')) return { rows: [] };
-  if (sql.includes('from "shops"')) {
-    const activeOnly = sql.includes('"is_active" = $') && params.at(-1) === true;
-    if (sql.includes("for update")) {
-      if (params[1] !== "public") throw new Error("Missing visibility check");
-      const row = rows.get(params[0]);
-      if (!row?.visible || (activeOnly && !row.active)) return { rows: [] };
+const settings = new Map<string, string>();
+function template(
+  id: number,
+  name: string,
+  isSystemTemplate = true,
+  bodyText = "Hello {{shopName}} [Edit]({{editorUrl}})",
+) {
+  return {
+    id,
+    name,
+    subject: name,
+    headerBannerUrl: null,
+    headerText: null,
+    bodyText,
+    footerBannerUrl: null,
+    footerText: null,
+    isSystemTemplate,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+}
+const standard = template(1, "Shop · Deinen Eintrag bei lmaa.space bearbeiten");
+const templates: ReturnType<typeof template>[] = [];
+const selection = (t = standard) => ({
+  templateId: t.id,
+  revision: createHash("sha256").update(JSON.stringify(t)).digest("hex"),
+});
+const transactionQueries: string[] = [];
+const makeFixture = (inTransaction: boolean) =>
+  drizzle(async (sql, params) => {
+    if (inTransaction) transactionQueries.push(sql);
+    if (sql.startsWith('delete from "app_settings"')) {
+      settings.delete(params[0]);
+      return { rows: [] };
+    }
+    queries.push({ sql, params });
+    if (sql.includes('from "app_settings"'))
+      return { rows: settings.has(params[0]) ? [[settings.get(params[0])]] : [] };
+    if (sql.startsWith('insert into "app_settings"')) {
+      settings.set(params[0], params[1]);
+      return { rows: [] };
+    }
+    if (sql.includes('"operator_template_bindings"')) {
+      if (params[0] !== "invitation" || params.length !== 1) throw new Error("Unexpected purpose");
+      return { rows: templates.filter((t) => t.id === standard.id).map((t) => Object.values(t)) };
+    }
+    if (sql.includes('from "email_templates"')) {
+      const found = params.length ? templates.filter((t) => t.id === params[0]) : templates;
+      return { rows: found.map((t) => Object.values(t)) };
+    }
+    if (sql.startsWith('insert into "operator_mail"')) {
+      history.push(params);
+      return { rows: [] };
+    }
+    if (sql.startsWith('insert into "operator_profiles"')) return { rows: [] };
+    if (sql.includes('from "shops"')) {
+      const activeOnly = sql.includes('"is_active" = $') && params.at(-1) === true;
+      if (sql.includes("for update")) {
+        if (params[1] !== "public") throw new Error("Missing visibility check");
+        const row = rows.get(params[0]);
+        if (!row?.visible || (activeOnly && !row.active)) return { rows: [] };
+        return {
+          rows: [
+            sql.includes("inner join")
+              ? [row.id, "Shop", row.email, row.slug, shopUrl]
+              : [row.id, "Shop", shopUrl, row.email],
+          ],
+        };
+      }
+      const publicOnly = sql.includes('"shops"."visibility" = $1') && params[0] === "public";
+      const requireActive = sql.includes('"shops"."is_active" = $2') && params[1] === true;
       return {
-        rows: [
-          sql.includes("inner join")
-            ? [row.id, "Shop", row.email, row.slug, shopUrl]
-            : [row.id, "Shop", shopUrl, row.email],
-        ],
+        rows: Array.from(rows.values())
+          .filter((row) => (!publicOnly || row.visible) && (!requireActive || row.active))
+          .map((row) => [
+            row.id,
+            "Shop",
+            ...(sql.includes('"shops"."url"') ? [shopUrl] : []),
+            row.email,
+            row.slug,
+            row.state,
+            row.at?.slice(0, -1) ?? null,
+          ]),
       };
     }
-    const publicOnly = sql.includes('"shops"."visibility" = $1') && params[0] === "public";
-    const requireActive = sql.includes('"shops"."is_active" = $2') && params[1] === true;
-    return {
-      rows: Array.from(rows.values())
-        .filter((row) => (!publicOnly || row.visible) && (!requireActive || row.active))
-        .map((row) => [
-          row.id,
-          "Shop",
-          ...(sql.includes('"shops"."url"') ? [shopUrl] : []),
-          row.email,
-          row.slug,
-          row.state,
-          row.at?.slice(0, -1) ?? null,
-        ]),
-    };
-  }
-  if (sql.startsWith('update "operator_profiles"')) {
-    const row = rows.get(params[2])!;
-    if (params[0] === "sending") {
-      const retry = params.includes("failed");
-      if (row.state !== (retry ? "failed" : "pending") || (retry && params[4] !== row.at))
-        return { rows: [] };
-      row.at = params[1];
-    } else if (sql.includes("returning")) {
-      if (row.at !== params[4] || !params.slice(5).includes(row.state)) return { rows: [] };
-    } else if (row.state !== "sending" || row.at !== params[4]) return { rows: [] };
-    row.state = params[0] === "sending" ? params[0] : params[1];
-    return { rows: [[row.id]] };
-  }
-  throw new Error("Unexpected query");
-});
+    if (sql.startsWith('update "operator_profiles"')) {
+      const row = rows.get(params[2])!;
+      if (params[0] === "sending") {
+        const retry = params.includes("failed");
+        if (row.state !== (retry ? "failed" : "pending") || (retry && params[4] !== row.at))
+          return { rows: [] };
+        row.at = params[1];
+      } else if (sql.includes("returning")) {
+        if (row.at !== params[4] || !params.slice(5).includes(row.state)) return { rows: [] };
+      } else if (row.state !== "sending" || row.at !== params[4]) return { rows: [] };
+      row.state = params[0] === "sending" ? params[0] : params[1];
+      return { rows: [[row.id]] };
+    }
+    throw new Error("Unexpected query");
+  });
+const fixture = makeFixture(false);
+const tx = makeFixture(true);
 async function load(environment = "production", databaseUrl = "postgres://localhost/isolated") {
   vi.resetModules();
   vi.doMock("../config/env.js", () => ({
@@ -99,7 +133,7 @@ async function load(environment = "production", databaseUrl = "postgres://localh
   vi.doMock("../lib/logger.js", () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
   vi.doMock("../db/client.js", () => ({
     db: Object.assign(fixture, {
-      transaction: (run: (tx: typeof fixture) => Promise<unknown>) => run(fixture),
+      transaction: (run: (tx: typeof fixture) => Promise<unknown>) => run(tx),
     }),
   }));
   const sink = vi.fn(
@@ -117,30 +151,47 @@ async function load(environment = "production", databaseUrl = "postgres://localh
     sendStagingCode: sink,
     stagingCodeAllowed: () => true,
   }));
-  vi.doMock("../services/email-renderer.js", () => ({
-    renderEmailTemplate: () => ({ subject: "Invitation", html: "Edit shop" }),
-  }));
   const { operatorCampaignRoutes } = await import("../routes/admin/operator-campaign.js");
   const app = new Hono<{ Variables: { role: string } }>();
   app.use("*", async (c, next) => {
     c.set("role", c.req.header("role") ?? "admin");
     await next();
   });
+  app.route("/", (await import("../routes/admin/settings.js")).settingsRoutes);
   app.route("/campaign", operatorCampaignRoutes);
-  const post = (id: number, body: unknown = { action: "invite" }) =>
+  const save = (choice: ReturnType<typeof selection>, role = "admin") =>
+    app.request("/campaign/templates?mode=" + (environment === "production" ? "live" : "preview"), {
+      method: "PUT",
+      headers: { "content-type": "application/json", origin: "http://localhost:3001", role },
+      body: JSON.stringify(choice),
+    });
+  const post = (
+    id: number,
+    body: { action: string; at?: unknown; confirmed?: string } = { action: "invite" },
+    choice = selection(),
+  ) =>
     app.request("/campaign/" + id + "?mode=live", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "http://localhost:3001" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(body.action === "reconcile" ? body : { ...body, ...choice }),
     });
-  return { app, post, sink, ...(await import("../services/operator-mail.js")) };
+  return { app, save, post, sink, ...(await import("../services/operator-mail.js")) };
 }
 beforeEach(() => {
   vi.stubEnv("LOCAL_STAGING", "false");
   vi.stubEnv("OPERATOR_CAMPAIGN_ENABLED", "true");
   vi.stubEnv("OPERATOR_EMAIL_ENABLED", "true");
   queries.length = 0;
+  transactionQueries.length = 0;
   rows.clear();
+  settings.clear();
+  templates.length = 0;
+  templates.push(
+    standard,
+    template(18, "Renamed (2)"),
+    template(19, "Renamed (1)", true, "{{code}}"),
+    template(25, "Custom", false),
+  );
   history.length = 0;
   for (const [index, state] of [
     "pending",
@@ -364,4 +415,97 @@ it("blocks production when LOCAL_STAGING overrides both enabled switches", async
     .toBe(403);
   expect.soft(sink).not.toHaveBeenCalled();
   expect(queries).toEqual([]);
+});
+
+it("saves compatible campaign templates independently on staging without delivery or claims", async () => {
+  vi.stubEnv("LOCAL_STAGING", "true");
+  vi.stubEnv("OPERATOR_EMAIL_ENABLED", "false");
+  vi.stubEnv("OPERATOR_CAMPAIGN_ENABLED", "false");
+  const { app, sink, save } = await load("development", "postgres://macserver.fritz.box:5432/lmaa");
+  const read = async () => (await (await app.request("/campaign/templates")).json()).data;
+  const data = await read();
+  expect(data.saved).toBeNull();
+  expect(
+    data.templates.map((t: { id: number; isDefault: boolean }) => [t.id, t.isDefault]),
+  ).toEqual([
+    [1, true],
+    [18, false],
+    [19, false],
+    [25, false],
+  ]);
+  expect(data.templates[2].issues).toContainEqual({
+    code: "unsupported_placeholders",
+    field: "bodyText",
+    placeholders: ["{{code}}"],
+  });
+  expect((await save(selection(templates[1]), "moderator")).status).toBe(403);
+  expect((await save(selection(templates[2]))).status).toBe(422);
+  expect(settings.size).toBe(0);
+  expect((await save(selection(templates[1]), "owner")).status).toBe(200);
+  expect((await read()).saved).toBe("18");
+  expect((await save(selection(templates[3]))).status).toBe(200);
+  expect([...settings]).toEqual([["notifications.operatorCampaign.templateId", "25"]]);
+  expect(
+    queries
+      .filter((q) => !q.sql.startsWith("select "))
+      .every((q) => q.sql.startsWith('insert into "app_settings"')),
+  ).toBe(true);
+  expect(sink).not.toHaveBeenCalled();
+});
+it("uses the chosen renamed system template without a default for initial and retry mail", async () => {
+  templates.shift();
+  const { app, save, post, sink } = await load();
+  const data = (await (await app.request("/campaign/templates")).json()).data;
+  expect(data.templates.some((t: { isDefault: boolean }) => t.isDefault)).toBe(false);
+  const chosen = { templateId: data.templates[0].id, revision: data.templates[0].revision };
+  expect((await post(1, { action: "invite" }, chosen)).status).toBe(409);
+  expect((await save(chosen)).status).toBe(200);
+  sink.mockReturnValue(true);
+  expect((await post(1, { action: "invite" }, chosen)).status).toBe(200);
+  expect((await post(2, { action: "retry", at: past }, chosen)).status).toBe(200);
+  expect(sink.mock.calls.map((call) => call[1])).toEqual(["Renamed (2)", "Renamed (2)"]);
+  expect(sink.mock.calls[0][2]).toContain("http://localhost:3000/edit-shop/1");
+  expect(sink.mock.calls[1][2]).toContain("http://localhost:3000/edit-shop/2");
+  expect(queries.some((q) => q.sql.includes('where "email_templates"."name"'))).toBe(false);
+});
+it("stops a batch before claiming when settings, content or availability change", async () => {
+  const { save, post, sink } = await load();
+  const choice = selection(templates[3]);
+  expect((await save(choice)).status).toBe(200);
+  expect((await post(1)).status).toBe(409);
+  templates[3].subject = "Changed";
+  expect((await post(1, { action: "invite" }, choice)).status).toBe(409);
+  templates[3].bodyText = "{{code}}";
+  expect((await post(1, { action: "invite" }, selection(templates[3]))).status).toBe(422);
+  templates.pop();
+  expect((await post(1, { action: "invite" }, choice)).status).toBe(409);
+  expect((await post(1)).status).toBe(409);
+  expect(rows.get(1)?.state).toBe("pending");
+  expect(history).toEqual([]);
+  expect(sink).not.toHaveBeenCalled();
+});
+
+it.each(["PUT", "DELETE"])("rejects generic %s for the campaign setting", async (method) => {
+  const { app } = await load();
+  const key = "notifications.operatorCampaign.templateId";
+  settings.set(key, "18");
+  const response = await app.request("/settings", {
+    method,
+    body: JSON.stringify({ key, value: "19" }),
+  });
+  expect(response.status).toBe(403);
+  expect(settings.get(key)).toBe("18");
+  expect(queries).toEqual([]);
+});
+it("locks the reviewed template and writes the setting in one transaction", async () => {
+  const { save } = await load();
+  const choice = selection(templates[1]);
+  expect((await save(choice)).status).toBe(200);
+  expect(transactionQueries).toEqual([
+    expect.stringMatching(/from "email_templates".*for share/),
+    expect.stringMatching(/insert into "app_settings".*on conflict/),
+  ]);
+  templates[1].subject = "Modified";
+  expect((await save(choice)).status).toBe(409);
+  expect(transactionQueries).toHaveLength(3);
 });

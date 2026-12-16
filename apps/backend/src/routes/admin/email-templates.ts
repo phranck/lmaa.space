@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from "fflate";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 
 import {
   emailTemplateCreateSchema,
@@ -29,6 +29,15 @@ import {
 } from "../../services/email-templates.js";
 import { sendMail } from "../../services/email.js";
 
+function protectedTemplate(c: Context) {
+  return fail(
+    c,
+    409,
+    "This template is required for shop operator email. Edit its content in the template editor.",
+    "OPERATOR_TEMPLATE_PROTECTED",
+  );
+}
+
 /**
  * Admin email template CRUD routes.
  */
@@ -48,7 +57,13 @@ emailTemplateRoutes.get("/email-templates/export", async (c) => {
   const exportedAt = new Date().toISOString();
 
   const files: Record<string, Uint8Array> = {};
-  for (const { id: _id, createdAt: _c, updatedAt: _u, ...fields } of templates) {
+  for (const {
+    id: _id,
+    createdAt: _c,
+    updatedAt: _u,
+    systemLocked: _locked,
+    ...fields
+  } of templates) {
     const json = JSON.stringify({ version: 1, exportedAt, ...fields }, null, 2);
     files[`${fields.name}.json`] = strToU8(json);
   }
@@ -96,6 +111,7 @@ emailTemplateRoutes.put(
     const payload = c.req.valid("json");
     const safePayload = c.get("isOwner") ? payload : { ...payload, isSystemTemplate: undefined };
     const result = await updateManagedEmailTemplate(id, safePayload);
+    if (!result.ok && result.reason === "bound") return protectedTemplate(c);
     if (!result.ok) return fail(c, 404, "Email template not found");
     return ok(c, result.data);
   },
@@ -122,6 +138,7 @@ emailTemplateRoutes.post(
     // matching the create/update handlers (the import path must not be a bypass).
     const safeData = c.get("isOwner") ? data : { ...data, isSystemTemplate: undefined };
     const result = await importManagedEmailTemplate(safeData, overwrite);
+    if (!result.ok && result.reason === "bound") return protectedTemplate(c);
     if (!result.ok) return fail(c, 409, "Template name already exists");
     return ok(c, result.data, 201);
   },
@@ -152,6 +169,7 @@ emailTemplateRoutes.delete("/email-templates/:id", async (c) => {
   const id = parseId(c.req.param("id"));
   if (!id) return fail(c, 400, "Invalid ID");
   const result = await deleteManagedEmailTemplate(id);
+  if (!result.ok && result.reason === "bound") return protectedTemplate(c);
   if (!result.ok) return fail(c, 404, "Email template not found");
   return ok(c, { deleted: true });
 });

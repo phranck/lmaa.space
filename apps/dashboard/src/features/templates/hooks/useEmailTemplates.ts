@@ -4,6 +4,7 @@ import type { EmailTemplate, EmailTemplateInput } from "@lmaa/contracts";
 
 import { api } from "@/lib/api.ts";
 
+export type ManagedEmailTemplate = EmailTemplate & { systemLocked: boolean };
 export type ImportEmailTemplateInput = EmailTemplateInput & { overwrite: boolean };
 
 /**
@@ -12,7 +13,7 @@ export type ImportEmailTemplateInput = EmailTemplateInput & { overwrite: boolean
 export function useEmailTemplates() {
   return useQuery({
     queryKey: ["email-templates"],
-    queryFn: () => api.get<EmailTemplate[]>("/admin/email-templates"),
+    queryFn: () => api.get<ManagedEmailTemplate[]>("/admin/email-templates"),
   });
 }
 
@@ -22,7 +23,7 @@ export function useEmailTemplates() {
 export function useEmailTemplate(id: number) {
   return useQuery({
     queryKey: ["email-template", id],
-    queryFn: () => api.get<EmailTemplate>(`/admin/email-templates/${id}`),
+    queryFn: () => api.get<ManagedEmailTemplate>(`/admin/email-templates/${id}`),
     enabled: id > 0,
   });
 }

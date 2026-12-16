@@ -22,7 +22,6 @@ import { DashboardInput } from "@/components/ui/DashboardControls.tsx";
 import { HeaderBackButton } from "@/components/ui/HeaderBackButton.tsx";
 import { PageHeader } from "@/components/ui/PageHeader.tsx";
 import { SystemTemplateCheckbox } from "@/components/ui/SystemTemplateCheckbox.tsx";
-import { SystemTemplateChip } from "@/components/ui/SystemTemplateChip.tsx";
 import { useI18n } from "@/context/I18nContext.tsx";
 import { useAuth } from "@/features/auth/AuthContext.tsx";
 import {
@@ -36,6 +35,8 @@ import {
   useSendTestEmail,
   useUpdateEmailTemplate,
 } from "@/features/templates/hooks/useEmailTemplates.ts";
+
+import { EmailTemplateStatus } from "./EmailTemplateStatus.tsx";
 
 const FLUSH_MARKDOWN_EDITOR_CLASS = "rounded-none border-x-0 border-b-0";
 
@@ -142,7 +143,7 @@ function EmailTemplateEditor({
   const m = messages.emailTemplates;
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isOwner = Boolean(user?.isOwner);
+  const canChangeSystemFlag = Boolean(user?.isOwner && !existing?.systemLocked);
   const createMutation = useCreateEmailTemplate();
   const updateMutation = useUpdateEmailTemplate(numId);
   const sendTestMutation = useSendTestEmail();
@@ -170,7 +171,7 @@ function EmailTemplateEditor({
       bodyText,
       footerBannerUrl: footerBannerUrl.trim() || undefined,
       footerText: footerText || undefined,
-      isSystemTemplate: isOwner ? form.isSystemTemplate : undefined,
+      isSystemTemplate: canChangeSystemFlag ? form.isSystemTemplate : undefined,
     };
   }
 
@@ -244,12 +245,12 @@ function EmailTemplateEditor({
 
       <EmailTemplateMetaBar
         name={name}
-        isOwner={isOwner}
+        canChangeSystemFlag={canChangeSystemFlag}
+        systemLocked={!!existing?.systemLocked}
         isSystemTemplate={form.isSystemTemplate}
         labels={{
           newTemplate: m.newTemplate,
           templateName: m.templateName,
-          systemBadge: m.systemBadge,
           systemCheckbox: m.systemCheckbox,
           systemHint: m.systemHint,
         }}
@@ -317,12 +318,12 @@ function EmailTemplateHeaderActions({
 
 interface EmailTemplateMetaBarProps {
   name: string;
-  isOwner: boolean;
+  canChangeSystemFlag: boolean;
+  systemLocked: boolean;
   isSystemTemplate: boolean;
   labels: {
     newTemplate: string;
     templateName: string;
-    systemBadge: string;
     systemCheckbox: string;
     systemHint: string;
   };
@@ -332,7 +333,8 @@ interface EmailTemplateMetaBarProps {
 
 function EmailTemplateMetaBar({
   name,
-  isOwner,
+  canChangeSystemFlag,
+  systemLocked,
   isSystemTemplate,
   labels,
   onNameChange,
@@ -351,8 +353,10 @@ function EmailTemplateMetaBar({
         label={labels.templateName}
       />
       <div className="ml-auto flex items-center">
-        {isSystemTemplate && !isOwner && <SystemTemplateChip label={labels.systemBadge} />}
-        {isOwner && (
+        {!canChangeSystemFlag && (
+          <EmailTemplateStatus systemLocked={systemLocked} isSystemTemplate={isSystemTemplate} />
+        )}
+        {canChangeSystemFlag && (
           <SystemTemplateCheckbox
             checked={isSystemTemplate}
             onChange={onSystemTemplateChange}

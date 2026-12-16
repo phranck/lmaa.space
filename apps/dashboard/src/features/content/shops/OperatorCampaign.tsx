@@ -4,7 +4,30 @@ import { useEffect, useRef, useState } from "react";
 import { DashboardButton } from "@/components/ui/DashboardButton.tsx";
 import { DashboardInput } from "@/components/ui/DashboardControls.tsx";
 import { OverlayCard } from "@/components/ui/OverlayCard.tsx";
+import { useAuth } from "@/features/auth/AuthContext.tsx";
 import { api } from "@/lib/api.ts";
+import { getSegmentedStorageKey } from "@/lib/segmented-storage.ts";
+
+import {
+  CampaignTemplate,
+  useCampaignTemplate,
+  type Selection,
+  type CampaignMode as Mode,
+} from "./CampaignTemplate.tsx";
+
+function validLimit(value: string) {
+  return Number.isInteger(Number(value)) && Number(value) > 0 && Number(value) <= 100;
+}
+
+function readLimit(key: string) {
+  try {
+    const value = localStorage.getItem(key);
+    if (value && validLimit(value)) return String(Number(value));
+  } catch {
+    // Storage can be blocked.
+  }
+  return "10";
+}
 
 const path = "/admin/operator-campaign";
 const labels = {
@@ -16,10 +39,10 @@ const labels = {
   unknown: "Unklar",
   failed: "Fehlgeschlagen",
 };
-type Mode = "preview" | "live";
+
 type Shop = { id: number; name: string; state: keyof typeof labels; at: string | null };
 type Decision = { shop: Shop; confirmed: "accepted" | "failed" };
-type Batch = { shops: Shop[]; results: Shop["state"][] };
+type Batch = { template: Selection; shops: Shop[]; results: Shop["state"][] };
 
 export function OperatorCampaign() {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
@@ -57,7 +80,10 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const [limit, setLimit] = useState("10");
+  const { user } = useAuth();
+  const storageKey = getSegmentedStorageKey(user?.id, "shops:operator-campaign:limit");
+  const [limit, setLimit] = useState(() => readLimit(storageKey));
+  const template = useCampaignTemplate(mode);
   const [retry, setRetry] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,7 +97,7 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
     [],
   );
   const rows = query.data ?? [];
-  const valid = Number.isInteger(Number(limit)) && Number(limit) > 0 && Number(limit) <= 100;
+  const valid = validLimit(limit);
   const candidates = rows.filter((row) =>
     retry ? row.state === "failed" && row.at : row.state === "pending",
   );
@@ -84,7 +110,14 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
   const post = (shop: Shop, body: unknown) =>
     api.post<{ state: Shop["state"] }>(path + "/" + shop.id + "?mode=live", body);
   async function start() {
-    let current = unfinished ? batch : { shops: selected, results: [] };
+    if (preview || !template.ready || !template.selected) return;
+    let current = unfinished
+      ? batch
+      : {
+          template: { templateId: template.selected.id, revision: template.selected.revision },
+          shops: selected,
+          results: [],
+        };
     stop.current = false;
     setError("");
     setBusy(true);
@@ -94,13 +127,18 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
         const shop = current.shops[current.results.length];
         const result = await post(
           shop,
-          retry ? { action: "retry", at: shop.at } : { action: "invite" },
+          retry
+            ? { action: "retry", at: shop.at, ...current.template }
+            : { action: "invite", ...current.template },
         );
         current = { ...current, results: [...current.results, result.state] };
         setBatch(current);
       }
     } catch {
-      setError("Stapel unterbrochen. Prüfe den aktuellen Status vor einem neuen Start.");
+      setError(
+        "Stapel unterbrochen. Prüfe die Vorlage und den Versandstatus vor einem neuen Start.",
+      );
+      await template.refresh();
       setBatch(null);
     } finally {
       await query.refetch();
@@ -129,23 +167,39 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
       open
       onClose={dismiss}
       aria-label="Einladungen"
-      size={{ storageKey: "shops:operator-campaign", defaultWidth: 780, defaultHeight: 620 }}
+      style={{
+        maxHeight: "calc(100dvh - 2rem)",
+        minHeight: "min(360px, calc(100dvh - 2rem))",
+        minWidth: "min(320px, calc(100vw - 2rem))",
+        maxWidth: "calc(100vw - 2rem)",
+      }}
+      size={{
+        persistOnDragOnly: true,
+        minHeight: 360,
+        storageKey: "shops:operator-campaign",
+        defaultWidth: 780,
+        defaultHeight: 620,
+      }}
     >
       <OverlayCard.Header>
         <h2 className="text-base font-semibold">Einladungen an Shopbetreiber</h2>
       </OverlayCard.Header>
-      <OverlayCard.Body className="space-y-4 text-sm">
+      <OverlayCard.Body className="min-h-0 space-y-4 text-sm [overflow-wrap:anywhere]">
         <strong>
           {preview
             ? "Lokale Vorschau mit Staging-Daten. Es werden keine E-Mails verschickt und keine Versanddaten geändert."
             : "Echter Versand an öffentliche Shops. Die Listenfilter gelten hier nicht."}
         </strong>
+        <CampaignTemplate model={template} locked={busy || !!unfinished || !!decision} />
         {query.isFetching && <p role="status">Status wird geladen …</p>}
         {query.isError && <p role="alert">Status konnte nicht geladen werden.</p>}
         {error && <p role="alert">{error}</p>}
         {query.data && (
           <>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-1">
+            <dl
+              className="grid gap-x-6 gap-y-1"
+              style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 16rem),1fr))" }}
+            >
               {Object.entries(labels).map(([key, label]) => (
                 <div key={key} className="flex justify-between">
                   <dt>{label}</dt>
@@ -181,7 +235,15 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
                       value={limit}
                       disabled={locked}
                       onChange={(event) => {
-                        setLimit(event.target.value);
+                        const value = event.target.value;
+                        setLimit(value);
+                        if (validLimit(value)) {
+                          try {
+                            localStorage.setItem(storageKey, String(Number(value)));
+                          } catch {
+                            /* Storage can be blocked. */
+                          }
+                        }
                         setPage(0);
                       }}
                     />
@@ -267,9 +329,10 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
       </OverlayCard.Body>
       <OverlayCard.Footer className="flex flex-wrap justify-end gap-2">
         <DashboardButton
-          disabled={busy || query.isFetching}
+          disabled={busy || query.isFetching || template.pending}
           onClick={() => {
             setDecision(null);
+            if (!unfinished) void template.refresh();
             void query.refetch();
           }}
         >
@@ -298,7 +361,7 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
         ) : (
           <DashboardButton
             variant="primary"
-            disabled={locked || !!decision || (!unfinished && !selected.length)}
+            disabled={locked || !template.ready || !!decision || (!unfinished && !selected.length)}
             onClick={() => void start()}
           >
             {unfinished ? "Fortsetzen" : "Stapel senden"}

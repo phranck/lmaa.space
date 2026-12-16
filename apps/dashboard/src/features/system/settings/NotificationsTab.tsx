@@ -190,37 +190,28 @@ function OperatorApprovalSetting({
   const loading = settingsLoading || isLoading;
   const loadError = settingsError || isError;
   const standard = templates.find((template) => template.isDefault);
-  const saved = standard && savedId === String(standard.id) ? "" : savedId;
+  const saved = savedId;
   const choices = [
-    {
-      value: "default",
-      label:
-        loading && !loadError
-          ? t.templateLoading
-          : standard
-            ? labels.standard + " · " + standard.name
-            : labels.standard,
-    },
-    ...templates
-      .filter((template) => !template.isDefault)
-      .map(({ id, name, issues }) => ({
-        value: String(id),
-        label: issues.length ? labels.incompatible + " · " + name : name,
-      })),
+    ...(standard ? [{ value: "default", label: labels.automatic + " · " + standard.name }] : []),
+    ...templates.map(({ id, name, issues, isDefault }) => ({
+      value: String(id),
+      label: [issues.length ? labels.incompatible : null, isDefault ? labels.standard : null, name]
+        .filter(Boolean)
+        .join(" · "),
+    })),
   ];
-  const byId = (id: string) =>
-    templates.find((template) => !template.isDefault && String(template.id) === id);
+  const byId = (id: string) => templates.find((template) => String(template.id) === id);
   const stored = byId(saved);
   const unavailable = !!saved && (!stored || stored.issues.length > 0);
   const candidate = draft ?? saved;
   const inspected = byId(candidate);
-  const selected = inspected ? candidate : "default";
+  const selected = inspected ? candidate : standard ? "default" : "";
   const disabled = loading || loadError || save.isPending;
   const canSave =
     !disabled &&
     draft !== null &&
     draft !== saved &&
-    (draft === "" || inspected?.issues.length === 0);
+    (draft === "" ? !!standard : inspected?.issues.length === 0);
   const showIssues = !!inspected?.issues.length && !loading && !loadError;
   return (
     <DashboardSection>
@@ -238,7 +229,7 @@ function OperatorApprovalSetting({
             save.reset();
             setDraft(id === "default" ? "" : id);
           }}
-          disabled={disabled}
+          disabled={disabled || !choices.length}
           describedBy="operator-approval-status operator-approval-hint"
           options={choices}
         />
@@ -248,7 +239,8 @@ function OperatorApprovalSetting({
           aria-atomic="true"
           className="text-sm [overflow-wrap:anywhere]"
         >
-          {unavailable && !loading && !loadError && (
+          {!standard && !inspected && !loading && !loadError && <p>{labels.noDefault}</p>}
+          {standard && unavailable && !loading && !loadError && (
             <p className="mt-3 text-[var(--ds-text-muted)]">{labels.unavailable}</p>
           )}
           {showIssues && inspected && <TemplateIssues inspected={inspected} labels={labels} />}

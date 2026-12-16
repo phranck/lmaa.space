@@ -6,6 +6,10 @@ import { SETTINGS_KEYS } from "@lmaa/shared";
 import { settingsRoutes } from "../routes/admin/settings.js";
 
 const key = SETTINGS_KEYS.OPERATOR_APPROVAL_TEMPLATE_ID;
+vi.mock("../db/client.js", () => ({ db: {} }));
+vi.mock("../db/operator-template-keys.js", () => ({
+  getOperatorTemplate: async () => ({ id: 10 }),
+}));
 const list = vi.hoisted(() => vi.fn());
 const lookup = vi.hoisted(() => vi.fn());
 const stored = new Map<string, string>();

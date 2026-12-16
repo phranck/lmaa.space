@@ -20,6 +20,8 @@ import {
  */
 export interface ResizableCardSize {
   storageKey: string;
+  /** Ignore automatic layout changes, including viewport constraints. */
+  persistOnDragOnly?: boolean;
   defaultWidth?: number;
   defaultHeight?: number;
   minWidth?: number;
@@ -51,6 +53,14 @@ const RESIZE_HANDLES: { name: ResizeHandle; className: string }[] = [
   { name: "se", className: "bottom-0 right-0 size-3 cursor-nwse-resize" },
 ];
 
+function persistSize(key: string, width: number, height: number) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ w: Math.round(width), h: Math.round(height) }));
+  } catch {
+    // Storage can be full or blocked. The card still works, it only forgets.
+  }
+}
+
 /**
  * An overlay card that can be resized from every edge and corner and opens at
  * the size it was left at.
@@ -61,6 +71,7 @@ const RESIZE_HANDLES: { name: ResizeHandle; className: string }[] = [
  */
 export function ResizableDialogCard({
   storageKey,
+  persistOnDragOnly = false,
   defaultWidth = 448,
   defaultHeight,
   minWidth = 320,
@@ -91,26 +102,19 @@ export function ResizableDialogCard({
 
   useEffect(() => {
     const element = innerRef.current;
-    if (!element) return;
+    if (!element || persistOnDragOnly) return;
 
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const box = entry.borderBoxSize?.[0];
         if (!box || box.inlineSize < minWidth || box.blockSize < minHeight) return;
-        try {
-          localStorage.setItem(
-            storageKey,
-            JSON.stringify({ w: Math.round(box.inlineSize), h: Math.round(box.blockSize) }),
-          );
-        } catch {
-          // Storage can be full or blocked. The card still works, it only forgets.
-        }
+        persistSize(storageKey, box.inlineSize, box.blockSize);
       }
     });
 
     observer.observe(element);
     return () => observer.disconnect();
-  }, [storageKey, minWidth, minHeight]);
+  }, [storageKey, minWidth, minHeight, persistOnDragOnly]);
 
   const mergedStyle: React.CSSProperties = {
     width: storedSize?.w ?? defaultWidth,
@@ -139,24 +143,43 @@ export function ResizableDialogCard({
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
 
+    const originalWidth = element.style.width;
+    const originalHeight = element.style.height;
     const move = (pointer: PointerEvent) => {
       const dx = (pointer.clientX - startX) * 2;
       const dy = (pointer.clientY - startY) * 2;
 
-      if (handle.includes("e")) element.style.width = `${Math.max(rect.width + dx, minWidth)}px`;
-      if (handle.includes("w")) element.style.width = `${Math.max(rect.width - dx, minWidth)}px`;
-      if (handle.includes("s")) element.style.height = `${Math.max(rect.height + dy, minHeight)}px`;
-      if (handle.includes("n")) element.style.height = `${Math.max(rect.height - dy, minHeight)}px`;
+      if (persistOnDragOnly && !dx) element.style.width = originalWidth;
+      else if (handle.includes("e"))
+        element.style.width = `${Math.max(rect.width + dx, minWidth)}px`;
+      else if (handle.includes("w"))
+        element.style.width = `${Math.max(rect.width - dx, minWidth)}px`;
+      if (persistOnDragOnly && !dy) element.style.height = originalHeight;
+      else if (handle.includes("s"))
+        element.style.height = `${Math.max(rect.height + dy, minHeight)}px`;
+      else if (handle.includes("n"))
+        element.style.height = `${Math.max(rect.height - dy, minHeight)}px`;
     };
 
-    const stop = () => {
+    const stop = (pointer: PointerEvent) => {
+      if (
+        pointer.type === "pointerup" &&
+        persistOnDragOnly &&
+        (element.style.width !== originalWidth || element.style.height !== originalHeight)
+      ) {
+        const w = parseFloat(element.style.width);
+        const h = parseFloat(element.style.height);
+        if (w >= minWidth && h >= minHeight) persistSize(storageKey, w, h);
+      }
       target.releasePointerCapture(event.pointerId);
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", stop);
+      target.removeEventListener("pointercancel", stop);
     };
 
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", stop);
+    target.addEventListener("pointercancel", stop);
   }
 
   return (

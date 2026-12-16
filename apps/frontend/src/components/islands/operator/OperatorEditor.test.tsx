@@ -844,7 +844,10 @@ it("warns before requesting a deletion code and restores focus and drafts on can
   await click("Abbrechen");
   expect(document.activeElement).toBe(await screen.findByText("Eintrag löschen"));
   await click("Eintrag löschen");
-  await click("Löschcode anfordern");
+  // Flush the mocked response and the focus effect before inspecting the active element.
+  await act(async () => {
+    fireEvent.click(screen.getByText("Löschcode anfordern"));
+  });
   await screen.findByLabelText("Achtstelliger Löschcode");
   expect(document.activeElement).toBe(screen.getByRole("status").parentElement);
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });

@@ -6,6 +6,7 @@ import { SETTINGS_KEYS } from "@lmaa/shared";
 
 import { env } from "../config/env.js";
 import { db } from "../db/client.js";
+import { getOperatorTemplate } from "../db/operator-template-keys.js";
 import {
   emailTemplates,
   operatorMail,
@@ -19,11 +20,7 @@ import { HttpError } from "../lib/http.js";
 import { getSetting } from "../repositories/app-settings.js";
 import { listEmailTemplates } from "../repositories/email-templates.js";
 import { digest, type Tx } from "./operator-access.js";
-import {
-  approvalTemplateName,
-  inspectTemplate,
-  renderDefaultApproval,
-} from "./operator-approval-template.js";
+import { inspectTemplate, renderDefaultApproval } from "./operator-approval-template.js";
 import { repeatKind, testKind, staleAfter } from "./operator-dispatch.js";
 import {
   deliverOperatorMail,
@@ -95,14 +92,14 @@ function confirmation(adminId: number, current: Snapshot, template: EmailTemplat
   return digest(JSON.stringify(["notify-v1", adminId, current, template, env.FRONTEND_URL]));
 }
 
-async function inspect(current: Snapshot, template: EmailTemplate) {
+async function inspect(current: Snapshot, template: EmailTemplate, standard: EmailTemplate | null) {
   const { shop } = current;
   const variables = {
     shopName: shop.name,
     editorUrl: new URL("/edit-shop/" + shop.id, env.FRONTEND_URL).href,
     shopPageUrl: new URL("/shop/" + shop.slug, env.FRONTEND_URL).href,
   };
-  const isDefault = template.isSystemTemplate && template.name === approvalTemplateName;
+  const isDefault = template.id === standard?.id;
   const result = await inspectTemplate(template, variables);
   if (!isDefault) return { ...result, isDefault };
   const issues = result.issues.filter(
@@ -118,10 +115,13 @@ async function inspect(current: Snapshot, template: EmailTemplate) {
 export async function notificationPreview(id: number, adminId: number) {
   const current = await snapshot(id);
   const { shop, recipient, mode, state, repeat, last, profile } = current;
-  const saved = await getSetting(SETTINGS_KEYS.OPERATOR_APPROVAL_TEMPLATE_ID);
+  const [saved, standard] = await Promise.all([
+    getSetting(SETTINGS_KEYS.OPERATOR_APPROVAL_TEMPLATE_ID),
+    getOperatorTemplate(db, "approval"),
+  ]);
   const templates = await Promise.all(
     (await listEmailTemplates()).map(async (template) => {
-      const { issues, isDefault } = await inspect(current, template);
+      const { issues, isDefault } = await inspect(current, template, standard);
       return {
         id: template.id,
         name: template.name,
@@ -174,7 +174,11 @@ export async function notifyOperator(
       )
     )
       throw stale();
-    const { rendered } = await inspect(current, template);
+    const { rendered } = await inspect(
+      current,
+      template,
+      await getOperatorTemplate(tx, "approval"),
+    );
     if (!rendered) throw new HttpError(422, "Vorlage nicht geeignet.", "NOTIFY_TEMPLATE");
     const attemptedAt = new Date(Math.max(Date.now(), (profile?.at?.getTime() ?? 0) + 1));
     if (kind) {

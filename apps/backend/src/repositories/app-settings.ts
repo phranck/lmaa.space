@@ -27,8 +27,12 @@ export async function getSettings(keys: string[]): Promise<Record<string, string
   return result;
 }
 
-export async function putSetting(key: string, value: string): Promise<void> {
-  await db
+export async function putSetting(
+  key: string,
+  value: string,
+  executor: Pick<typeof db, "insert"> = db,
+): Promise<void> {
+  await executor
     .insert(appSettings)
     .values({ key, value })
     .onConflictDoUpdate({
