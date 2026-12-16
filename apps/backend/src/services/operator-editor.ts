@@ -2,11 +2,16 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { and, eq, gt, ilike, inArray, ne, sql } from "drizzle-orm";
+import { Marked } from "marked";
 import { parse } from "tldts";
 import { z } from "zod";
 
 import { shopBodySchema, regionArraySchema, paymentMethodsSchema } from "@lmaa/contracts";
-import { socialMediaLinksSchema } from "@lmaa/shared";
+import {
+  SHOP_DESCRIPTION_ERROR,
+  shopDescriptionTokens,
+  socialMediaLinksSchema,
+} from "@lmaa/shared";
 
 import { env } from "../config/env.js";
 import { db } from "../db/client.js";
@@ -79,6 +84,7 @@ const address = z
   })
   .strict();
 const unique = <T>(values: T[]) => Array.from(new Set(values));
+const descriptionMarkdown = new Marked({ breaks: true });
 const edits = z
   .object({
     revision: z.string().regex(/^[a-f0-9]{64}$/),
@@ -110,7 +116,11 @@ const edits = z
       .pipe(socialMediaLinksSchema)
       .refine((links) => links.every((link) => publicUrl(link.url)))
       .optional(),
-    description: text(5000).optional(),
+    description: z
+      .string()
+      .max(5000)
+      .refine((v) => !v.includes("\0"))
+      .optional(),
     brandsOrProducts: z.array(required(200)).max(100).transform(unique).optional(),
     headquarters: address.optional(),
     logo: z.string().max(7_000_000).nullable().optional(),
@@ -279,7 +289,14 @@ export async function saveOperatorEditor(
 ) {
   const current = await readOperatorEditor(id, session);
   await reserveEditorQuota(id, session, "save");
-  const parsed = edits.safeParse(body);
+  // An unchanged legacy description is not an edit, even in a full form submission.
+  const unchanged =
+    body &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    "description" in body &&
+    body.description === current.description;
+  const parsed = edits.safeParse(unchanged ? { ...body, description: undefined } : body);
   if (!parsed.success) {
     const field = parsed.error.issues[0]?.path[0];
     const labels: Record<keyof z.infer<typeof edits>, string> = {
@@ -306,6 +323,11 @@ export async function saveOperatorEditor(
   const { revision, contactEmail, logo, headquarters, categoryIds, brandsOrProducts, ...fields } =
     parsed.data;
   checkRevision(revision, current.revision);
+  if (fields.description !== undefined) {
+    if (!shopDescriptionTokens(fields.description, descriptionMarkdown))
+      throw new HttpError(422, SHOP_DESCRIPTION_ERROR, "OPERATOR_DESCRIPTION");
+    fields.description = fields.description.trim();
+  }
   // Resolve external inputs without holding the shop lock, then recheck access and revision.
   if (
     fields.url &&

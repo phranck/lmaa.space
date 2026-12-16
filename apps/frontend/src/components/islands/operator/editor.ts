@@ -1,5 +1,7 @@
 import { shopUpdateSchema } from "@lmaa/contracts";
-import type { Shop, ShopHeadquarters } from "@lmaa/shared";
+import { SHOP_DESCRIPTION_ERROR, type Shop, type ShopHeadquarters } from "@lmaa/shared";
+
+import { descriptionTokens } from "@/lib/shop-description";
 
 type Address = Pick<ShopHeadquarters, "street" | "postalCode" | "city" | "state" | "countryCode">;
 export type Snapshot = Pick<
@@ -106,6 +108,8 @@ export function payload(base: Snapshot, draft: Draft) {
   if (!Object.keys(patch).length) throw new Error("Es gibt keine Änderungen.");
   if (!draft.name.trim() || !draft.contactEmail.trim())
     throw new Error("Bitte gib Shopname und Kontaktadresse an.");
+  if (patch.description !== undefined && !descriptionTokens(patch.description))
+    throw new Error(SHOP_DESCRIPTION_ERROR);
   if (patch.headquarters) {
     const { street, postalCode, city, countryCode } = patch.headquarters;
     if (

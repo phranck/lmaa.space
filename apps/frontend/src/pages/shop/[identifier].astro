@@ -21,8 +21,9 @@ import BaseLayout from "@/layouts/BaseLayout.astro";
 import { apiGet } from "@/lib/api";
 import { getFavicons } from "@/lib/favicons";
 import { stripMarkdown } from "@/lib/markdown";
-import { renderMarkdownSSR as renderMarkdown } from "@/lib/markdown-ssr";
+import { renderMarkdownSSR } from "@/lib/markdown-ssr";
 import { shopDomain, shopRefUrl } from "@/lib/shop";
+import { renderShopDescription, withoutUnderline } from "@/lib/shop-description";
 import { canonicalShopRedirectPath, shopDetailPath } from "@/lib/shop-detail-path";
 import { slugToTitle } from "@/lib/slug";
 import { loadSupportPrompts } from "@/lib/support-prompts";
@@ -67,7 +68,11 @@ if (redirectPath) {
 const shopPath = shopDetailPath(shop.slug);
 const domain = shopDomain(shop.url);
 const visitUrl = shopRefUrl(shop.url);
-const descriptionHtml = shop.description ? await renderMarkdown(shop.description) : null;
+// Preserve the existing safe editorial renderer for richer legacy Markdown.
+const basicDescription = shop.description ? renderShopDescription(shop.description) : null;
+const descriptionHtml = shop.description
+  ? (basicDescription ?? (await renderMarkdownSSR(shop.description)))
+  : null;
 const supportPrompts = await loadSupportPrompts("shop-detail");
 const favicons = await getFavicons(shop.socialMedia);
 
@@ -151,7 +156,9 @@ const jsonLd = {
 };
 
 const metaDescription = shop.description
-  ? stripMarkdown(shop.description).slice(0, 160)
+  ? stripMarkdown(
+      basicDescription === null ? shop.description : withoutUnderline(shop.description),
+    ).slice(0, 160)
   : `${shop.name} auf lmaa.space. Lokale Märkte. Alternative Anbieter.`;
 ---
 

@@ -694,7 +694,7 @@ it("groups the editor in named sections and toggles multiple flags and payment i
   }
   for (const { key, labels } of PAYMENT_METHODS) {
     const button = payments.getByRole("button", {
-      name: labels.de,
+      name: key === "sepa" ? "SEPA" : labels.de,
       pressed: shop.paymentMethods.includes(key),
     });
     const icon = button.querySelector("span[aria-hidden='true'] > :is(img, svg)");
@@ -1037,4 +1037,48 @@ it("resets uploads to the latest successful save even after a later failed save"
   expect(screen.getByAltText("Standardbild des Shops").getAttribute("src")).toBe(shop.ogImage);
   expect((screen.getByLabelText(/Oder Bild hochladen/) as HTMLInputElement).files).toHaveLength(0);
   expect(mock).toHaveBeenCalledTimes(4);
+});
+
+it("explains basic Markdown and rejects invalid descriptions without submitting", async () => {
+  const legacy = { ...shop, description: "[Alt](/alt)" };
+  const mock = setup(success(legacy), categories());
+  const field = await screen.findByLabelText("Beschreibung (Markdown)");
+  const help = document.getElementById(field.getAttribute("aria-describedby") ?? "");
+  expect(help?.textContent).toContain("++unterstrichen++");
+  expect(payload(legacy, { ...draftOf(legacy), name: "Neu" })).toEqual({
+    revision: shop.revision,
+    name: "Neu",
+  });
+  for (const description of [
+    "[Link](/shop/test)",
+    "A | B\n--- | ---",
+    "<b>HTML</b>",
+    "- www.test.de",
+  ]) {
+    fireEvent.change(field, { target: { value: description } });
+    await click("Änderungen speichern");
+    expect((await screen.findByRole("alert")).textContent).toContain("Beschreibung");
+    expect(mock).toHaveBeenCalledTimes(2);
+  }
+  const description = "**Fett** und _kursiv_ sowie ++unterstrichen++\n\n1. Eins";
+  expect(payload(shop, { ...draftOf(shop), description })).toMatchObject({ description });
+});
+it("shortens only the operator SEPA label and keeps the original payment icon and key", async () => {
+  const mock = setup(
+    success(shop),
+    categories(),
+    success({ ...shop, paymentMethods: ["paypal", "sepa"] }),
+  );
+  const payments = within(await screen.findByRole("region", { name: "Zahlungsarten" }));
+  const button = payments.getByRole("button", { name: "SEPA", pressed: false });
+  expect(button.textContent).toBe("SEPA");
+  expect(button.querySelector("img")?.getAttribute("src")).toContain("sepa.svg");
+  expect(PAYMENT_METHODS.find((item) => item.key === "sepa")?.labels.de).toBe("SEPA-Lastschrift");
+  fireEvent.click(button);
+  await click("Änderungen speichern");
+  await screen.findByText(/Änderungen sind veröffentlicht/);
+  expect(JSON.parse(String(mock.mock.calls[2][1]?.body))).toEqual({
+    revision: shop.revision,
+    paymentMethods: ["paypal", "sepa"],
+  });
 });

@@ -472,3 +472,40 @@ it.each([
   expect(state).toEqual(fixture());
   expect([...buckets.keys()].join()).not.toContain("@");
 });
+
+it.each([
+  "[Shop](/shop/test)",
+  "- **[Shop][ziel]**\n\n[ziel]: /shop/test",
+  "[Name][ref]",
+  "[ref]: /ziel",
+  "<https://shop.test>",
+  "www.shop.test",
+  "https://shop.test",
+  "name@shop.test",
+  "![Bild](/bild.jpg)",
+  "Spalte | Wert\n--- | ---\nA | B",
+  "<u>Text</u>",
+  "<script>alert(1)</script>",
+  "# Titel",
+  "> Zitat",
+  "~~entfernt~~",
+  "`Code`",
+  "    Code",
+  "- [x] erledigt",
+  "[[image:logo]]",
+])("rejects unsupported shop description markup %# before writing", async (description) => {
+  await expect(
+    save((await read()).revision, { description, name: "Changed" }),
+  ).rejects.toMatchObject({ status: 422, code: "OPERATOR_DESCRIPTION" });
+  expect(state).toEqual(fixture());
+});
+it("keeps unchanged legacy descriptions and accepts basic Markdown replacements", async () => {
+  const legacy = " [Link](/shop/test) ";
+  state.shop.description = legacy;
+  const other = await save((await read()).revision, { name: "Other", description: legacy });
+  expect(other.description).toBe(legacy);
+  expect(state.history[0]).not.toHaveProperty("description");
+  const description =
+    "**Fett** __fett__ *kursiv* _kursiv_ ++Text++\nZeile\n\n- A\n- B\n\n1. Eins\n2. Zwei";
+  expect((await save(other.revision, { description })).description).toBe(description);
+});

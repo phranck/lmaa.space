@@ -151,6 +151,7 @@ export function ShopFields({
   update,
   upload,
 }: Props) {
+  const descriptionHelp = useId();
   const h = value.headquarters;
   const image = preview ?? value.logo ?? fallback;
   const address = (
@@ -242,7 +243,7 @@ export function ShopFields({
           columns="grid-cols-[repeat(auto-fit,minmax(min(100%,5.75rem),1fr))]"
           options={PAYMENT_METHODS.map(({ key, labels, icon: PaymentIcon }) => ({
             key,
-            label: labels.de,
+            label: key === "sepa" ? "SEPA" : labels.de,
             icon: <PaymentIcon size={key === "bank_transfer" ? 42 : 50} aria-hidden />,
           }))}
           selected={value.paymentMethods}
@@ -260,16 +261,26 @@ export function ShopFields({
         />
       </Group>
       <Group title="Angebot" icon={TagIcon}>
-        <label className={fieldLayout}>
-          <span className={fieldLabel}>Beschreibung (Markdown)</span>
-          <textarea
-            rows={7}
-            maxLength={5000}
-            className={inputClass + " !h-auto py-2"}
-            value={value.description}
-            onChange={(e) => update({ description: e.target.value })}
-          />
-        </label>
+        <div className={fieldLayout}>
+          <label className={fieldLayout}>
+            <span className={fieldLabel}>Beschreibung (Markdown)</span>
+            <textarea
+              aria-describedby={descriptionHelp}
+              rows={7}
+              maxLength={5000}
+              className={inputClass + " !h-auto py-2"}
+              value={value.description}
+              onChange={(e) => update({ description: e.target.value })}
+            />
+          </label>
+          <p
+            id={descriptionHelp}
+            className="mt-1 text-xs leading-relaxed text-[var(--ds-text-muted)]"
+          >
+            **fett**, _kursiv_, ++unterstrichen++. Listen mit „- “ oder „1. “ beginnen. Keine Links,
+            Bilder, Tabellen oder HTML.
+          </p>
+        </div>
         <label className={fieldLayout}>
           <span className={fieldLabel}>Marken oder Produkte (ein Eintrag pro Zeile)</span>
           <textarea
