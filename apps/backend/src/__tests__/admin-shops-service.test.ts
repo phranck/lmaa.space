@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const queueInvitation = vi.hoisted(() => vi.fn());
+vi.mock("../services/operator-mail.js", () => ({ queueInvitation }));
+
 const repoMocks = vi.hoisted(() => ({
   createAdminShop: vi.fn(),
   getAdminShopById: vi.fn(),
@@ -76,6 +79,19 @@ describe("createManagedAdminShop", () => {
     );
   });
 
+  it("invites a newly created public shop with a contact", async () => {
+    const data = {
+      name: "Shop",
+      url: "https://shop.test",
+      contactEmail: "owner@shop.test",
+      categoryIds: [],
+      region: [],
+    };
+    repoMocks.createAdminShop.mockResolvedValue({ ...data, id: 1, visibility: "public" });
+    await createManagedAdminShop(data);
+    expect(queueInvitation).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
   it("persists the OG image via the hydration callback", async () => {
     repoMocks.createAdminShop.mockResolvedValue({ id: 42, url: "https://shop.de" });
 
@@ -142,6 +158,42 @@ describe("updateManagedAdminShop", () => {
     expect(result).toEqual({ ok: false, reason: "not_found" });
   });
 
+  it.each([null, "", "invalid"])(
+    "catches up when a public shop gains a usable contact after %j",
+    async (contactEmail) => {
+      repoMocks.getAdminShopById.mockResolvedValue({ id: 1, contactEmail });
+      const data = { contactEmail: "owner@shop.test" };
+      repoMocks.updateAdminShop.mockResolvedValue({ id: 1, visibility: "public", ...data });
+
+      await updateManagedAdminShop(1, data);
+
+      expect(queueInvitation).toHaveBeenCalledExactlyOnceWith(1);
+    },
+  );
+
+  it.each([
+    ["public", undefined, "owner@shop.test"],
+    ["public", "owner@shop.test", "owner@shop.test"],
+    ["public", "owner@shop.test", "other@shop.test"],
+    ["public", "invalid", null],
+    ["public", "", null],
+    ["onhold", "owner@shop.test", null],
+    ["deleted", "owner@shop.test", null],
+    ["rejected", "owner@shop.test", null],
+  ] as const)(
+    "skips %s edits with contact %j after %j",
+    async (visibility, contactEmail, previous) => {
+      repoMocks.getAdminShopById.mockResolvedValue({ id: 1, contactEmail: previous });
+      repoMocks.updateAdminShop.mockResolvedValue({
+        id: 1,
+        visibility,
+        contactEmail: contactEmail ?? previous,
+      });
+      await updateManagedAdminShop(1, { name: "Updated", contactEmail });
+      expect(queueInvitation).not.toHaveBeenCalled();
+    },
+  );
+
   it("returns updated shop and invalidates cache", async () => {
     repoMocks.updateAdminShop.mockResolvedValue({ id: 1, name: "Updated" });
 
@@ -204,15 +256,31 @@ describe("changeManagedAdminShopVisibility", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("sets visibility and invalidates cache", async () => {
-    repoMocks.setAdminShopVisibility.mockResolvedValue(true);
+    repoMocks.setAdminShopVisibility.mockResolvedValue("onhold");
 
     const result = await changeManagedAdminShopVisibility(1, "public");
 
     expect(result).toEqual({ ok: true, message: "Shop visibility set to public" });
+    expect(queueInvitation).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it("does not onboard an existing public shop on a redundant public write", async () => {
+    repoMocks.setAdminShopVisibility.mockResolvedValue("public");
+    await expect(changeManagedAdminShopVisibility(1, "public")).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(queueInvitation).not.toHaveBeenCalled();
+  });
+
+  it("defers invitations until publication succeeds", async () => {
+    repoMocks.setAdminShopVisibility.mockResolvedValueOnce("public").mockResolvedValueOnce(null);
+    await changeManagedAdminShopVisibility(1, "onhold");
+    await changeManagedAdminShopVisibility(1, "public");
+    expect(queueInvitation).not.toHaveBeenCalled();
   });
 
   it("passes rejection options through", async () => {
-    repoMocks.setAdminShopVisibility.mockResolvedValue(true);
+    repoMocks.setAdminShopVisibility.mockResolvedValue("onhold");
 
     await changeManagedAdminShopVisibility(1, "rejected", {
       rejectionToken: "abc",
@@ -228,7 +296,7 @@ describe("changeManagedAdminShopVisibility", () => {
   });
 
   it("returns failure when shop not found", async () => {
-    repoMocks.setAdminShopVisibility.mockResolvedValue(false);
+    repoMocks.setAdminShopVisibility.mockResolvedValue(null);
 
     const result = await changeManagedAdminShopVisibility(99, "public");
 
@@ -362,6 +430,20 @@ describe("acceptShopReview", () => {
     const result = await acceptShopReview(1);
 
     expect(result).toEqual({ ok: false, reason: "no_review_data" });
+  });
+
+  it("catches up when accepting a staged contact for a public shop", async () => {
+    const contactEmail = "owner@shop.test";
+    repoMocks.getAdminShopById.mockResolvedValue({
+      id: 1,
+      contactEmail: null,
+      reviewData: { contactEmail },
+    });
+    dbMock.db.select.mockReturnValue({ from: () => [] });
+    mapperMock.mapShopJsonToShopData.mockReturnValue({ contactEmail });
+    repoMocks.updateAdminShop.mockResolvedValue({ id: 1, visibility: "public", contactEmail });
+    await acceptShopReview(1);
+    expect(queueInvitation).toHaveBeenCalledExactlyOnceWith(1);
   });
 
   it("applies review data and clears staging", async () => {

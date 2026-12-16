@@ -24,6 +24,7 @@ import { FRONTEND_URL } from "@/lib/env.ts";
 
 import { useAcceptShopReview, useDeleteShop, useSetShopVisibility } from "./hooks/useAdminShops.ts";
 import { useShopEditorController } from "./hooks/useShopEditorController.ts";
+import { OperatorHistory } from "./OperatorHistory.tsx";
 import { ShopEditorFormContent } from "./ShopEditorFormContent.tsx";
 import { ShopEditorRejectOverlay } from "./ShopEditorRejectOverlay.tsx";
 
@@ -128,6 +129,13 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
         headerContent={
           <div className="flex items-center gap-3">
             <SaveNotification phase={controller.savedPhase} label={controller.common.saved} />
+            {controller.operator.enabled && activeShop && (
+              <OperatorHistory
+                key={activeShop.id}
+                id={activeShop.id}
+                categories={controller.categories}
+              />
+            )}
             {shopDetailUrl ? (
               <DashboardButton
                 onClick={() => window.open(shopDetailUrl, "_blank", "noopener,noreferrer")}

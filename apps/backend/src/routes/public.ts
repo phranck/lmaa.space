@@ -20,7 +20,6 @@ import {
   CACHE_EDITABLE,
   CACHE_REVALIDATE,
   CACHE_NONE,
-  CACHE_PER_VISITOR,
   CACHE_STABLE,
   CACHE_VOLATILE,
 } from "../lib/cache-control.js";
@@ -124,10 +123,14 @@ const rejectedShopsQuerySchema = z.object({
   sortDir: z.enum(["asc", "desc"]).optional().default("desc"),
 });
 
+// Catalog queries can include a visitor's location or search terms. Keep
+// those responses private and require a fresh read after operator edits.
+const PRIVATE_CATALOG_REVALIDATE = "private, no-cache";
+
 // GET /api/categories
 publicRoutes.get("/categories", publicReadLimit, async (c) => {
   const rows = await getManagedPublicCategories();
-  c.header("Cache-Control", CACHE_PER_VISITOR);
+  c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
   return ok(c, rows);
 });
 
@@ -145,14 +148,14 @@ publicRoutes.get("/categories/:slug", publicReadLimit, async (c) => {
     return fail(c, 404, "Category not found");
   }
 
-  c.header("Cache-Control", CACHE_PER_VISITOR);
+  c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
   return ok(c, result.data);
 });
 
 // GET /api/shops
 publicRoutes.get("/shops", publicReadLimit, async (c) => {
   const shops = await getManagedPublicShops();
-  c.header("Cache-Control", CACHE_VOLATILE);
+  c.header("Cache-Control", CACHE_REVALIDATE);
   return ok(c, shops);
 });
 
@@ -167,7 +170,7 @@ publicRoutes.get(
       return fail(c, 404, "Shop not found");
     }
 
-    c.header("Cache-Control", CACHE_VOLATILE);
+    c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
     return ok(c, result.data);
   },
 );
@@ -176,12 +179,14 @@ publicRoutes.get(
 publicRoutes.get("/search", publicReadLimit, async (c) => {
   const q = c.req.query("q")?.slice(0, 200);
   const result = await searchManagedPublicCatalog(q);
+  c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
   return ok(c, result);
 });
 
 // GET /api/check-url?url= – check if a shop with the same domain already exists
 publicRoutes.get("/check-url", publicReadLimit, async (c) => {
   const result = await validateShopUrl(c.req.query("url"));
+  c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
   return ok(c, result);
 });
 
@@ -693,6 +698,7 @@ publicRoutes.get(
   async (c) => {
     const filters = c.req.valid("query");
     const rows = await getFilteredPublicCategories(filters);
+    c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
     return ok(c, rows);
   },
 );
@@ -709,7 +715,7 @@ publicRoutes.get(
     if (!result.ok) {
       return fail(c, 404, "Category not found");
     }
-    c.header("Cache-Control", CACHE_PER_VISITOR);
+    c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
     return ok(c, result.data);
   },
 );
@@ -722,6 +728,7 @@ publicRoutes.get(
   async (c) => {
     const filters = c.req.valid("query");
     const data = await getFilteredPublicShops(filters);
+    c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
     return ok(c, data);
   },
 );
@@ -735,6 +742,7 @@ publicRoutes.get(
     const q = c.req.query("q")?.slice(0, 200);
     const filters = c.req.valid("query");
     const result = await searchFilteredPublicCatalog(q, filters);
+    c.header("Cache-Control", PRIVATE_CATALOG_REVALIDATE);
     return ok(c, result);
   },
 );
@@ -742,7 +750,7 @@ publicRoutes.get(
 // GET /api/filter-options
 publicRoutes.get("/filter-options", publicReadLimit, async (c) => {
   const options = await getPublicFilterOptions();
-  c.header("Cache-Control", CACHE_STABLE);
+  c.header("Cache-Control", CACHE_REVALIDATE);
   return ok(c, options);
 });
 

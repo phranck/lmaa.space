@@ -138,7 +138,9 @@ const EMPTY_DISABLED_VALUES: readonly string[] = [];
 
 interface ListboxPopoverPosition {
   left: number;
-  top: number;
+  top?: number;
+  bottom?: number;
+  maxHeight?: string;
   width: number;
 }
 
@@ -157,6 +159,8 @@ export interface ListboxPopoverProps extends Omit<
   closeOnSelect?: boolean;
   defaultActiveValue?: string;
   disabledValues?: readonly string[];
+  /** Place a portalled menu on the roomier side and cap its scroll area. */
+  fitViewport?: boolean;
   labelledBy?: string;
   listboxId?: string;
   matchTriggerWidth?: boolean;
@@ -168,6 +172,9 @@ export interface ListboxPopoverProps extends Omit<
   placementOffset?: number;
   portal?: boolean;
   portalContainer?: HTMLElement;
+  /** Fixed search field above the options. Pass null or false while waiting
+   * for the first character to reserve Space for text input. */
+  searchField?: ReactNode;
   selectedValue?: string;
   triggerRef: RefObject<HTMLElement | null>;
 }
@@ -179,6 +186,7 @@ export function ListboxPopover({
   closeOnSelect = true,
   defaultActiveValue,
   disabledValues = EMPTY_DISABLED_VALUES,
+  fitViewport = false,
   labelledBy,
   listboxId,
   matchTriggerWidth = true,
@@ -190,6 +198,7 @@ export function ListboxPopover({
   placementOffset = 6,
   portal = true,
   portalContainer,
+  searchField,
   selectedValue,
   style,
   triggerRef,
@@ -200,6 +209,7 @@ export function ListboxPopover({
   const popoverRef = useRef<HTMLDivElement>(null);
   const overlayLayerZIndex = use(OverlayLayerZIndexContext);
   const portalPosition = useListboxPortalPosition({
+    fitViewport,
     open,
     placementOffset,
     portal,
@@ -266,6 +276,7 @@ export function ListboxPopover({
   });
 
   useListboxKeyboardNavigation({
+    searchContainer: searchField !== undefined ? popoverRef : undefined,
     currentActiveValue,
     enabledOptionValues,
     firstEnabledValue,
@@ -276,11 +287,34 @@ export function ListboxPopover({
     triggerRef,
   });
 
+  const activeDescendantId = currentActiveValue ? getOptionId(currentActiveValue) : undefined;
+  const hasSearchField = Boolean(searchField);
+  useLayoutEffect(() => {
+    if (!fitViewport || !portal || !open || !activeDescendantId) return;
+    const menu = hasSearchField ? document.getElementById(resolvedListboxId) : popoverRef.current;
+    const option = document.getElementById(activeDescendantId);
+    if (!menu || !option || !menu.contains(option)) return;
+    // Keep keyboard navigation inside the menu without scrolling the page.
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < menu.scrollTop) menu.scrollTop = top;
+    else if (bottom > menu.scrollTop + menu.clientHeight)
+      menu.scrollTop = bottom - menu.clientHeight;
+  }, [
+    activeDescendantId,
+    resolvedListboxId,
+    currentActiveValue,
+    hasSearchField,
+    fitViewport,
+    open,
+    portal,
+    portalPosition?.maxHeight,
+    portalPosition?.width,
+  ]);
+
   if (!open) {
     return null;
   }
-
-  const activeDescendantId = currentActiveValue ? getOptionId(currentActiveValue) : undefined;
   const contextValue: ListboxContextValue = {
     activeValue: currentActiveValue,
     disabledValues: disabledValueSet,
@@ -302,6 +336,8 @@ export function ListboxPopover({
           minWidth: matchTriggerWidth ? portalPosition.width : undefined,
           position: "fixed",
           top: portalPosition.top,
+          bottom: portalPosition.bottom,
+          maxHeight: portalPosition.maxHeight,
           width: matchTriggerWidth ? portalPosition.width : undefined,
           zIndex:
             overlayLayerZIndex === undefined
@@ -320,6 +356,7 @@ export function ListboxPopover({
       portal={portal}
       popoverRef={popoverRef}
       resolvedListboxId={resolvedListboxId}
+      searchField={searchField}
       style={portalStyle}
       {...popoverProps}
     >
@@ -334,6 +371,7 @@ export function ListboxPopover({
 }
 
 interface ListboxPortalPositionParams {
+  fitViewport: boolean;
   open: boolean;
   placementOffset: number;
   portal: boolean;
@@ -341,6 +379,7 @@ interface ListboxPortalPositionParams {
 }
 
 function useListboxPortalPosition({
+  fitViewport,
   open,
   placementOffset,
   portal,
@@ -353,6 +392,7 @@ function useListboxPortalPosition({
       return;
     }
 
+    const viewport = fitViewport ? window.visualViewport : null;
     const updatePosition = () => {
       const trigger = triggerRef.current;
       if (!trigger) {
@@ -360,22 +400,39 @@ function useListboxPortalPosition({
       }
 
       const rect = trigger.getBoundingClientRect();
+      const start = viewport?.offsetTop ?? 0;
+      const end = start + (viewport?.height ?? window.innerHeight);
+      const above = Math.min(rect.top, end) - start;
+      const below = end - Math.max(rect.bottom, start);
+      const openAbove = fitViewport && above > below;
+      // Leave the same gap at the viewport edge as at the trigger.
+      const available = Math.max(0, Math.max(above, below) - 2 * placementOffset);
       setPortalPosition({
         left: rect.left,
-        top: rect.bottom + placementOffset,
+        top: openAbove
+          ? undefined
+          : (fitViewport ? Math.max(start, rect.bottom) : rect.bottom) + placementOffset,
+        bottom: openAbove
+          ? window.innerHeight - Math.min(rect.top, end) + placementOffset
+          : undefined,
+        maxHeight: fitViewport ? `min(16rem, ${available}px)` : undefined,
         width: rect.width,
       });
     };
 
     updatePosition();
+    viewport?.addEventListener("resize", updatePosition);
+    viewport?.addEventListener("scroll", updatePosition);
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
 
     return () => {
+      viewport?.removeEventListener("resize", updatePosition);
+      viewport?.removeEventListener("scroll", updatePosition);
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, placementOffset, portal, triggerRef]);
+  }, [fitViewport, open, placementOffset, portal, triggerRef]);
 
   return portalPosition;
 }
@@ -418,6 +475,7 @@ function useListboxDismissal({
 }
 
 interface ListboxKeyboardNavigationParams {
+  searchContainer?: RefObject<HTMLElement | null>;
   currentActiveValue?: string;
   enabledOptionValues: readonly string[];
   firstEnabledValue?: string;
@@ -429,6 +487,7 @@ interface ListboxKeyboardNavigationParams {
 }
 
 function useListboxKeyboardNavigation({
+  searchContainer,
   currentActiveValue,
   enabledOptionValues,
   firstEnabledValue,
@@ -451,8 +510,11 @@ function useListboxKeyboardNavigation({
       return;
     }
 
+    if (searchContainer && event.key === " ") return;
     if (isTextEntryTarget(event.target)) {
-      return;
+      if (!searchContainer?.current?.contains(event.target) || event.isComposing) return;
+      if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+      if (event.key === "Enter" && !currentActiveValue) event.preventDefault();
     }
 
     const moveActiveValue = (direction: 1 | -1) => {
@@ -525,6 +587,7 @@ function useListboxKeyboardNavigation({
 }
 
 interface ListboxPopoverContentProps extends HTMLAttributes<HTMLDivElement> {
+  searchField?: ReactNode;
   activeDescendantId?: string;
   contextValue: ListboxContextValue;
   labelledBy?: string;
@@ -534,6 +597,7 @@ interface ListboxPopoverContentProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 function ListboxPopoverContent({
+  searchField,
   activeDescendantId,
   children,
   className,
@@ -545,25 +609,36 @@ function ListboxPopoverContent({
   style,
   ...popoverProps
 }: ListboxPopoverContentProps) {
+  const listboxProps = {
+    "aria-activedescendant": activeDescendantId,
+    "aria-labelledby": labelledBy,
+    id: resolvedListboxId,
+    role: "listbox",
+    tabIndex: -1,
+  };
   return (
     <ListboxContext.Provider value={contextValue}>
       <div
-        aria-activedescendant={activeDescendantId}
-        aria-labelledby={labelledBy}
+        {...(!searchField && listboxProps)}
         className={cx(
           "max-h-64 overflow-y-auto rounded-control border border-[var(--ds-border)] bg-[var(--ds-surface)] py-1 shadow-[var(--ds-overlay-shadow)]",
           "z-[var(--ds-overlay-z-dropdown)]",
           !portal && "absolute mt-1 min-w-full",
+          Boolean(searchField) && "flex flex-col !overflow-hidden",
           className,
         )}
-        id={resolvedListboxId}
         ref={popoverRef}
-        role="listbox"
         style={style}
-        tabIndex={-1}
         {...popoverProps}
       >
-        {children}
+        {searchField}
+        {searchField ? (
+          <div {...listboxProps} className="relative min-h-0 overflow-y-auto">
+            {children}
+          </div>
+        ) : (
+          children
+        )}
       </div>
     </ListboxContext.Provider>
   );
@@ -670,7 +745,7 @@ export function ListboxOption({
   );
 }
 
-function isTextEntryTarget(target: EventTarget | null) {
+function isTextEntryTarget(target: EventTarget | null): target is HTMLElement {
   if (!(target instanceof HTMLElement)) {
     return false;
   }

@@ -37,7 +37,9 @@ const COLOR_SCHEME_CSS = `
 const DARK_MODE_CSS = `${COLOR_SCHEME_CSS}@media (prefers-color-scheme: dark) {${DARK_RULES}}`;
 
 function interpolate(text: string, variables: Record<string, string>): string {
-  return text.replace(VAR_REGEX, (_, name) => escapeHtml(variables[name] ?? ""));
+  return text.replace(VAR_REGEX, (_, name) =>
+    escapeHtml(Object.hasOwn(variables, name) ? variables[name] : ""),
+  );
 }
 
 // Private-use placeholders that survive Markdown rendering untouched.
@@ -72,7 +74,8 @@ const PLACEHOLDER_CLOSE = String.fromCharCode(0xe001);
 function interpolateMarkdown(text: string, variables: Record<string, string>): string {
   const values: string[] = [];
   const withPlaceholders = text.replace(VAR_REGEX, (_, name) => {
-    const index = values.push(escapeHtml(variables[name] ?? "")) - 1;
+    const index =
+      values.push(escapeHtml(Object.hasOwn(variables, name) ? variables[name] : "")) - 1;
     return `${PLACEHOLDER_OPEN}${index}${PLACEHOLDER_CLOSE}`;
   });
   const html = parseMarkdown(withPlaceholders);
@@ -116,16 +119,23 @@ type TemplateFields = {
   footerBannerUrl?: string | null;
 };
 
-function buildRows(fields: TemplateFields, variables: Record<string, string>): string[] {
+function buildRows(
+  fields: TemplateFields,
+  variables: Record<string, string>,
+  intro?: string,
+): string[] {
   const headerHtml = fields.headerText ? interpolateMarkdown(fields.headerText, variables) : null;
-  const bodyHtml = interpolateMarkdown(fields.bodyText, variables);
+  // Parse required links independently of editable Markdown (including unclosed fences).
+  const bodyHtml =
+    (intro ? interpolateMarkdown(intro, variables) : "") +
+    interpolateMarkdown(fields.bodyText, variables);
   const footerHtml = fields.footerText ? interpolateMarkdown(fields.footerText, variables) : null;
 
   const rows: string[] = [];
 
   if (fields.headerBannerUrl) {
     rows.push(
-      `<tr><td><img src="${fields.headerBannerUrl}" width="560" alt="" style="display:block;width:100%;border-radius:8px 8px 0 0;"></td></tr>`,
+      `<tr><td><img src="${escapeHtml(fields.headerBannerUrl)}" width="560" alt="" style="display:block;width:100%;border-radius:8px 8px 0 0;"></td></tr>`,
     );
   }
   if (headerHtml) {
@@ -139,7 +149,7 @@ function buildRows(fields: TemplateFields, variables: Record<string, string>): s
   }
   if (fields.footerBannerUrl) {
     rows.push(
-      `<tr><td><img src="${fields.footerBannerUrl}" width="560" alt="" style="display:block;width:100%;border-radius:0 0 8px 8px;"></td></tr>`,
+      `<tr><td><img src="${escapeHtml(fields.footerBannerUrl)}" width="560" alt="" style="display:block;width:100%;border-radius:0 0 8px 8px;"></td></tr>`,
     );
   }
 
@@ -179,9 +189,15 @@ function buildEmailHtml(rows: string[], css: string): string {
 export async function renderEmailTemplate(
   template: EmailTemplate,
   variables: Record<string, string>,
+  intro?: string,
 ): Promise<{ html: string; subject: string }> {
-  const subject = interpolate(template.subject, variables);
-  const rows = buildRows(template, variables);
+  const subject = interpolate(
+    template.subject.replace(/\{\{(?:code|confirmationUrl|token)\}\}/g, ""),
+    variables,
+  )
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+  const rows = buildRows(template, variables, intro);
   return { html: buildEmailHtml(rows, DARK_MODE_CSS), subject };
 }
 
@@ -191,6 +207,9 @@ export async function renderEmailTemplate(
  * showing blank slots where the variables would be.
  */
 const SAMPLE_TEMPLATE_VARIABLES: Record<string, string> = {
+  editorUrl: "https://example.invalid/edit-shop/42",
+  confirmationUrl: "https://example.invalid/edit-shop/42#beispiel",
+  code: "00000000",
   shopName: "Beispiel-Shop",
   shopUrl: "https://beispiel-shop.de",
   shopPageUrl: "https://lmaa.space/shop/beispiel-shop",
@@ -222,7 +241,9 @@ export function sampleVariablesForTemplate(template: EmailTemplate): Record<stri
   const variables: Record<string, string> = {};
   for (const match of haystack.matchAll(VAR_REGEX)) {
     const name = match[1];
-    variables[name] = SAMPLE_TEMPLATE_VARIABLES[name] ?? name;
+    variables[name] = Object.hasOwn(SAMPLE_TEMPLATE_VARIABLES, name)
+      ? SAMPLE_TEMPLATE_VARIABLES[name]
+      : name;
   }
   return variables;
 }
@@ -235,6 +256,6 @@ export function sampleVariablesForTemplate(template: EmailTemplate): Record<stri
  * the manually selected theme, independent of the user's OS setting.
  */
 export function renderEmailPreview(fields: TemplateFields, colorScheme: "light" | "dark"): string {
-  const rows = buildRows(fields, {});
+  const rows = buildRows(fields, SAMPLE_TEMPLATE_VARIABLES);
   return buildEmailHtml(rows, `${COLOR_SCHEME_CSS}${colorScheme === "dark" ? DARK_RULES : ""}`);
 }

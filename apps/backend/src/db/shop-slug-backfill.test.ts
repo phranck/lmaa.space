@@ -48,6 +48,7 @@ describe("backfillShopSlugs", () => {
           { slug: "stable-shop", shopId: 8 },
         ]);
       }
+      if (query.includes("FROM operator_history")) return Promise.resolve([]);
       if (query.includes("SELECT id, name")) {
         return Promise.resolve([
           { id: 7, name: "KaosKvlt" },
@@ -65,6 +66,47 @@ describe("backfillShopSlugs", () => {
     expect(updates).toEqual([["kaoskvlt", 7]]);
   });
 
+  it("keeps a valid operator-renamed path reserved across runs and still repairs stale or unsafe paths", async () => {
+    const rows = [
+      { shopId: 7, slug: "old-shop" },
+      { shopId: 8, slug: "stale" },
+      { shopId: 9, slug: "bad--slug" },
+      { shopId: 564, slug: "nrqimu18" },
+    ];
+    const shops = [
+      { id: 7, name: "New Shop" },
+      { id: 8, name: "Old Shop" },
+      { id: 9, name: "Valid" },
+      { id: 564, name: "Token Owner" },
+    ];
+    const sql = vi.fn(async (parts: TemplateStringsArray, ...values: unknown[]) => {
+      const query = parts.join("?");
+      if (query.includes("FROM shop_slugs")) return rows;
+      if (query.includes("SELECT id, name")) return shops;
+      if (query.includes("FROM operator_history")) {
+        expect(query).toContain("DISTINCT ON (shop_id)");
+        expect(query).toContain("WHERE changes ? 'name'");
+        expect(query).toContain("ORDER BY shop_id, id DESC");
+        return [
+          { shopId: 7, name: "New Shop" },
+          { shopId: 8, name: "Before Admin Rename" },
+          { shopId: 9, name: "Valid" },
+          { shopId: 564, name: "Token Owner" },
+        ];
+      }
+      if (query.includes("UPDATE shop_slugs")) {
+        const row = rows.find((r) => r.shopId === values[1]);
+        if (!row) throw new Error("Missing fixture");
+        row.slug = String(values[0]);
+        return [];
+      }
+      throw new Error(query);
+    });
+    await expect(repairShopSlugs(sql as never)).resolves.toEqual({ repaired: 3 });
+    expect(rows.map((r) => r.slug)).toEqual(["old-shop", "old-shop-2", "valid", "token-owner"]);
+    await expect(repairShopSlugs(sql as never)).resolves.toEqual({ repaired: 0 });
+  });
+
   it("makes reconciliation idempotent once every shop has one canonical row", async () => {
     const queries: string[] = [];
     const sql = vi.fn((parts: TemplateStringsArray) => {
@@ -73,6 +115,7 @@ describe("backfillShopSlugs", () => {
       if (query.includes('SELECT slug, shop_id AS "shopId"')) {
         return Promise.resolve([{ slug: "kaoskvlt", shopId: 7 }]);
       }
+      if (query.includes("FROM operator_history")) return Promise.resolve([]);
       if (query.includes("SELECT id, name")) {
         return Promise.resolve([{ id: 7, name: "KaosKvlt" }]);
       }

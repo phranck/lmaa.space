@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const queueInvitation = vi.hoisted(() => vi.fn());
+vi.mock("../services/operator-mail.js", () => ({ queueInvitation }));
+
 const getSubmissionStatus = vi.fn();
 const deleteSubmission = vi.fn();
 const reviewSubmission = vi.fn();
@@ -73,6 +76,7 @@ async function flushPromises(): Promise<void> {
 
 describe("admin-submissions service", () => {
   beforeEach(() => {
+    queueInvitation.mockReset();
     getSubmissionStatus.mockReset();
     deleteSubmission.mockReset();
     reviewSubmission.mockReset();
@@ -150,7 +154,22 @@ describe("admin-submissions service", () => {
       existingShopName: "Good Karma Coffee",
     });
 
+    expect(queueInvitation).not.toHaveBeenCalled();
     expect(hydrateShopOgImageInBackground).not.toHaveBeenCalled();
+  });
+
+  it("does not invite on rollback or an already finalized submission", async () => {
+    const service = await loadServiceModule();
+    const input = { id: 8, adminId: null, status: "approved" } as const;
+    reviewSubmission
+      .mockRejectedValueOnce(new Error("rollback"))
+      .mockResolvedValueOnce({ submission: null, newShop: null, conflict: null });
+    await expect(service.reviewAdminSubmission(input)).rejects.toThrow("rollback");
+    await expect(service.reviewAdminSubmission(input)).resolves.toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(queueInvitation).not.toHaveBeenCalled();
   });
 
   it("allows an explicit deferred approval to override a domain conflict", async () => {
@@ -294,6 +313,13 @@ describe("admin-submissions service", () => {
     });
     await flushPromises();
 
+    expect(queueInvitation).toHaveBeenCalledExactlyOnceWith(16, "approval");
+    expect(sendMail).toHaveBeenCalledExactlyOnceWith(
+      submission.submitterEmail,
+      "Accepted",
+      "<p>Accepted</p>",
+      { errorSource: "review-notification" },
+    );
     expect(renderEmailTemplate).toHaveBeenCalledWith(
       { id: 9 },
       expect.objectContaining({
@@ -374,6 +400,7 @@ describe("admin-submissions service", () => {
 
     await flushPromises();
 
+    expect(queueInvitation).toHaveBeenCalledExactlyOnceWith(18, "approval");
     expect(dispatchTemplateAssignments).toHaveBeenCalledWith(
       null,
       "submission",
@@ -433,6 +460,7 @@ describe("admin-submissions service", () => {
 
     await flushPromises();
 
+    expect(queueInvitation).not.toHaveBeenCalled();
     expect(dispatchTemplateAssignments).not.toHaveBeenCalled();
   });
 

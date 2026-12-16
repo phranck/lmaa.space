@@ -64,6 +64,8 @@ zerops:
         DATABASE_URL_MIGRATOR: ${postgres_connectionString}
         DB_MIGRATION_ROLE: "db"
         RUN_MIGRATIONS_ON_STARTUP: "true"
+        OPERATOR_EMAIL_ENABLED: "true"
+        OPERATOR_CAMPAIGN_ENABLED: "true"
         # Secrets (set in Zerops dashboard):
         # IP_HASH_SALT (required in production, min. 16 characters)
         # SMTP2GO_API_KEY

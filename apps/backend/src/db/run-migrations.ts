@@ -4,11 +4,13 @@ import postgres, { type Sql } from "postgres";
 
 import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
+import { registerOperatorTemplates } from "../services/operator-templates.js";
 import {
   assertMigrationTableOwnership,
   assertSafeMigrationConnection,
 } from "./migration-safety.js";
 import { getMigratorDatabaseUrl, resolveMigrationsFolder } from "./migrations/metadata.js";
+import { assertDatabaseReady } from "./readiness.js";
 import { backfillShopSlugs, repairShopSlugs } from "./shop-slug-backfill.js";
 import { SHOP_SLUG_ALLOCATION_LOCK } from "./shop-slug-lock.js";
 
@@ -66,6 +68,14 @@ export async function runMigrations(): Promise<void> {
         };
       });
       await assertMigrationTableOwnership(sql, env.DB_MIGRATION_ROLE ?? "local");
+      const runtime =
+        databaseUrl === env.DATABASE_URL ? sql : postgres(env.DATABASE_URL, { max: 1 });
+      try {
+        await assertDatabaseReady(runtime);
+        await registerOperatorTemplates(runtime === sql ? db : drizzle(runtime));
+      } finally {
+        if (runtime !== sql) await runtime.end();
+      }
       logger.info(
         { backfilledShopSlugs, repairedShopSlugs },
         "all migrations applied successfully",

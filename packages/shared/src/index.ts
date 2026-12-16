@@ -67,3 +67,5 @@ export * from "./utils/markdown-shortcode-indent.js";
 export * from "./utils/markdown-shortcode-parser.js";
 /** Shared footer CSS and style-var helper for frontend and backend preview. */
 export { FOOTER_STYLES_CSS, footerStyleVars, resolveFooterHeightPx } from "./footer-styles.js";
+/** Markdown allowed in public shop descriptions. */
+export * from "./utils/shop-description.js";

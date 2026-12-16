@@ -7,6 +7,7 @@ import { geocode } from "../lib/geocoding.js";
 import type { ShopFilterParams } from "../lib/shop-filters.js";
 import { parseCountryFilter, parseRegionFilter } from "../lib/shop-filters.js";
 import type { CategoryShopRow } from "./public.js";
+import { shopImage } from "./shop-image.js";
 
 /**
  * Public shop row enriched with geo coordinates from headquarters.
@@ -216,7 +217,7 @@ export async function listFilteredShopsByCategoryId(categoryId: number, filters:
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
            s.url, s.region, s.pickup, s.shipping, s.description,
-           s.og_image as "ogImage",
+           ${shopImage("s")} as "ogImage",
            s.logo_background_color as "logoBackgroundColor",
            s.social_media as "socialMedia",
            s.like_count as "likeCount",
@@ -250,7 +251,7 @@ export async function listFilteredPublicShops(filters: ShopFilterParams) {
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
            s.url, s.region, s.pickup, s.shipping, s.description,
-           s.og_image as "ogImage",
+           ${shopImage("s")} as "ogImage",
            s.logo_background_color as "logoBackgroundColor",
            s.social_media as "socialMedia",
            s.like_count as "likeCount",
@@ -297,7 +298,7 @@ export async function searchFilteredPublicShops(
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
            s.url, s.region, s.pickup, s.shipping, s.description,
-           s.og_image as "ogImage",
+           ${shopImage("s")} as "ogImage",
            s.logo_background_color as "logoBackgroundColor",
            s.social_media as "socialMedia",
            s.like_count as "likeCount",

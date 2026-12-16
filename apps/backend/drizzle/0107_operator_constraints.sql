@@ -1,0 +1,7 @@
+CREATE INDEX "operator_access_expiry" ON "operator_access" USING btree ("expires_at");--> statement-breakpoint
+ALTER TABLE "operator_access" ADD CONSTRAINT "operator_access_kind" CHECK ("operator_access"."kind" IN ('code', 'contact', 'session'));--> statement-breakpoint
+ALTER TABLE "operator_access" ADD CONSTRAINT "operator_access_verifiers" CHECK ("operator_access"."digest" ~ '^[0-9a-f]{64}$' AND "operator_access"."binding" ~ '^[0-9a-f]{64}$');--> statement-breakpoint
+ALTER TABLE "operator_access" ADD CONSTRAINT "operator_access_contact" CHECK (("operator_access"."kind" = 'contact') = ("operator_access"."next_email" IS NOT NULL));--> statement-breakpoint
+ALTER TABLE "operator_access" ADD CONSTRAINT "operator_access_attempts" CHECK ("operator_access"."attempts" BETWEEN 0 AND 5);--> statement-breakpoint
+ALTER TABLE "operator_profiles" ADD CONSTRAINT "operator_invitation_state" CHECK ("operator_profiles"."invitation_state" IN ('pending', 'sending', 'accepted', 'failed', 'unknown', 'preview'));--> statement-breakpoint
+ALTER TABLE "operator_profiles" ADD CONSTRAINT "operator_invitation_sent" CHECK ("operator_profiles"."invitation_sent" = ("operator_profiles"."invitation_state" = 'accepted'));

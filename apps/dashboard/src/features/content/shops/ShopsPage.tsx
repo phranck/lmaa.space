@@ -47,6 +47,7 @@ import {
   useImportShopReviewResults,
   useShopVisibilityCounts,
 } from "./hooks/useAdminShops.ts";
+import { OperatorCampaign } from "./OperatorCampaign.tsx";
 
 type ShopsMessages = ReturnType<typeof useI18n>["messages"]["shops"];
 type ShopCategoryOption = { name: string; slug: string };
@@ -400,6 +401,7 @@ export function ShopsPage() {
   return (
     <PageLayout className="min-h-auto">
       <PageHeader title={shopsMessages.title}>
+        {(user?.role === "admin" || user?.role === "owner") && <OperatorCampaign />}
         <ShopsHeaderActions
           categoryFilter={categoryFilter}
           categoryFilterOptions={categoryFilterOptions}

@@ -140,6 +140,7 @@ describe("publicRoutes", () => {
       publicServiceMocks.getManagedPublicCategories.mockResolvedValue([{ id: 1, name: "Mode" }]);
 
       const res = await app.request("/categories");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-cache");
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ data: [{ id: 1, name: "Mode" }] });
@@ -227,6 +228,7 @@ describe("publicRoutes", () => {
       });
 
       const res = await app.request("/stats");
+      expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
@@ -243,6 +245,7 @@ describe("publicRoutes", () => {
       });
 
       const res = await app.request("/categories/mode");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-cache");
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ data: { id: 1, name: "Mode", shops: [] } });
@@ -261,13 +264,13 @@ describe("publicRoutes", () => {
   });
 
   describe("GET /shops", () => {
-    it("returns shops and lets the client cache the response", async () => {
+    it("requires revalidation before reusing a shop listing", async () => {
       publicServiceMocks.getManagedPublicShops.mockResolvedValue([{ id: 1 }]);
 
       const res = await app.request("/shops");
 
       expect(res.status).toBe(200);
-      expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
+      expect(res.headers.get("Cache-Control")).toBe("public, no-cache");
       expect(await res.json()).toEqual({ data: [{ id: 1 }] });
     });
   });
@@ -287,6 +290,7 @@ describe("publicRoutes", () => {
       });
 
       const res = await app.request("/shops/ma-oldtimer");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-cache");
 
       expect(res.status).toBe(200);
       expect(publicServiceMocks.getManagedPublicShopByIdentifier).toHaveBeenCalledWith(
@@ -312,6 +316,7 @@ describe("publicRoutes", () => {
       });
 
       const res = await app.request("/search?q=fair");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-cache");
 
       expect(res.status).toBe(200);
       expect(publicServiceMocks.searchManagedPublicCatalog).toHaveBeenCalledWith("fair");
@@ -323,6 +328,7 @@ describe("publicRoutes", () => {
       publicServiceMocks.validateShopUrl.mockResolvedValue({ status: "available" });
 
       const res = await app.request("/check-url?url=https://new-shop.de");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-cache");
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ data: { status: "available" } });
@@ -1008,6 +1014,7 @@ describe("publicRoutes", () => {
       });
 
       const res = await app.request("/filtered/categories?country=DE");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-cache");
 
       expect(res.status).toBe(200);
     });
@@ -1018,9 +1025,23 @@ describe("publicRoutes", () => {
       publicServiceMocks.getFilteredPublicShops.mockResolvedValue([{ id: 1 }]);
 
       const res = await app.request("/filtered/shops?country=DE");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-cache");
 
       expect(res.status).toBe(200);
     });
+  });
+
+  it("revalidates filtered category listings and searches after operator edits", async () => {
+    publicServiceMocks.getFilteredPublicCategoryBySlug.mockResolvedValue({
+      ok: true,
+      data: { shops: [] },
+    });
+    publicServiceMocks.searchFilteredPublicCatalog.mockResolvedValue({ shops: [] });
+    for (const path of ["/filtered/categories/mode?country=DE", "/filtered/search?q=mode"]) {
+      const res = await app.request(path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Cache-Control")).toBe("private, no-cache");
+    }
   });
 
   describe("filtered routes reject what the schema forbids", () => {
@@ -1084,6 +1105,7 @@ describe("publicRoutes", () => {
       publicServiceMocks.getPublicFilterOptions.mockResolvedValue({ countries: ["DE"] });
 
       const res = await app.request("/filter-options");
+      expect(res.headers.get("Cache-Control")).toBe("public, no-cache");
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ data: { countries: ["DE"] } });

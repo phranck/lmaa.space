@@ -4,6 +4,7 @@
 export const SETTINGS_KEYS = {
   NOTIFY_SHOP_SUBMISSION_ENABLED: "notifications.newShopSubmission.enabled",
   NOTIFY_SHOP_SUBMISSION_TEMPLATE_ID: "notifications.newShopSubmission.templateId",
+  OPERATOR_APPROVAL_TEMPLATE_ID: "notifications.operatorApproval.templateId",
   DOMAIN_ALERT_RULES: "submission.domainAlertRules",
   REDIRECT_URLS: "system.redirectUrls",
   // ── Automated shop review ────────────────────────────────────────────────
@@ -31,6 +32,7 @@ export type SettingsKey = (typeof SETTINGS_KEYS)[keyof typeof SETTINGS_KEYS];
 export const SYSTEM_NOTIFICATION_SETTINGS_KEYS = [
   SETTINGS_KEYS.NOTIFY_SHOP_SUBMISSION_ENABLED,
   SETTINGS_KEYS.NOTIFY_SHOP_SUBMISSION_TEMPLATE_ID,
+  SETTINGS_KEYS.OPERATOR_APPROVAL_TEMPLATE_ID,
 ] as const;
 
 /** Submission-related system settings keys. */
@@ -147,4 +149,23 @@ export function resolveEffortLevel(
   const ceiling = REVIEW_EFFORT_LEVELS.indexOf(configured);
   const below = ranked.filter((level) => REVIEW_EFFORT_LEVELS.indexOf(level) < ceiling);
   return below.length > 0 ? below[below.length - 1] : ranked[0];
+}
+
+type OperatorApprovalField = "subject" | "headerText" | "bodyText" | "footerText";
+
+export type OperatorApprovalIssue =
+  | { code: "placeholder_syntax"; field: OperatorApprovalField }
+  | { code: "missing_link" | "invalid_link" }
+  | {
+      code: "unsupported_placeholders";
+      field: OperatorApprovalField;
+      placeholders: string[];
+    };
+
+export interface OperatorApprovalChoice {
+  id: number;
+  name: string;
+  isSystemTemplate: boolean;
+  isDefault: boolean;
+  issues: OperatorApprovalIssue[];
 }

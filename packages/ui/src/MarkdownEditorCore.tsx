@@ -25,7 +25,7 @@ import {
   ListNumbersIcon,
   TextAlignJustifyIcon,
 } from "@phosphor-icons/react";
-import CodeMirror from "@uiw/react-codemirror";
+import CodeMirror, { ExternalChange } from "@uiw/react-codemirror";
 import * as React from "react";
 
 import {
@@ -42,6 +42,9 @@ import {
 import { MarkdownShortcodeReference } from "./MarkdownShortcodeReference.tsx";
 
 export interface MarkdownEditorProps {
+  mode?: "full" | "shop-description";
+  labelledBy?: string;
+  maxLength?: number;
   id?: string;
   value: string;
   onChange: (value: string) => void;
@@ -288,10 +291,40 @@ function wrapSelection(view: EditorView, before: string, after: string): boolean
   return true;
 }
 
+const emphasisKeys = [
+  { key: "Mod-b", run: (view) => wrapSelection(view, "**", "**") },
+  { key: "Mod-i", run: (view) => wrapSelection(view, "*", "*") },
+] satisfies Parameters<typeof keymap.of>[0];
+
+const shopKeymap = Prec.highest(
+  keymap.of([...emphasisKeys, { key: "Mod-u", run: (view) => wrapSelection(view, "++", "++") }]),
+);
+
+const shopMarkdown = markdown({
+  completeHTMLTags: false,
+  pasteURLAsLink: false,
+  extensions: {
+    remove: [
+      "IndentedCode",
+      "FencedCode",
+      "Blockquote",
+      "HorizontalRule",
+      "ATXHeading",
+      "SetextHeading",
+      "HTMLBlock",
+      "LinkReference",
+      "InlineCode",
+      "HTMLTag",
+      "Link",
+      "Image",
+      "LinkEnd",
+    ],
+  },
+});
+
 const mdKeymap = Prec.highest(
   keymap.of([
-    { key: "Mod-b", run: (view) => wrapSelection(view, "**", "**") },
-    { key: "Mod-i", run: (view) => wrapSelection(view, "*", "*") },
+    ...emphasisKeys,
     { key: "Mod-Shift-d", run: (view) => wrapSelection(view, "~~", "~~") },
     {
       key: "Mod-k",
@@ -634,6 +667,7 @@ function FooterButton({
 }
 
 function HintsBar({
+  shop,
   lineWrap,
   onToggleLineWrap,
   lineNumbers: showLineNumbers,
@@ -642,6 +676,7 @@ function HintsBar({
   onToggleWhitespace,
   onOpenReference,
 }: {
+  shop: boolean;
   lineWrap: boolean;
   onToggleLineWrap: () => void;
   lineNumbers: boolean;
@@ -650,46 +685,64 @@ function HintsBar({
   onToggleWhitespace: () => void;
   onOpenReference: () => void;
 }) {
+  const mod =
+    shop && typeof navigator !== "undefined" && !/Macintosh|iPhone|iPad/.test(navigator.userAgent)
+      ? "Strg"
+      : "⌘";
   return (
-    <div className="shrink-0 hidden min-[420px]:flex items-center justify-between gap-3 w-full px-2.5 py-1.5 border-t border-[var(--ds-border)] bg-[var(--ds-section-header-bg,var(--ds-bg-elevated))] text-[0.625rem]">
-      <div className="flex items-center gap-2.5">
-        <Hint keys={["⌘", "B"]} label="Fett" />
-        <Hint keys={["⌘", "I"]} label="Kursiv" />
-        <Hint keys={["⌘", "K"]} label="Link" />
-        <Hint keys={["⌘", "⇧", "D"]} label="Durch." />
+    <div
+      className={`shrink-0 ${shop ? "flex flex-wrap" : "hidden min-[420px]:flex"} items-center justify-between gap-3 w-full px-2.5 py-1.5 border-t border-[var(--ds-border)] bg-[var(--ds-section-header-bg,var(--ds-bg-elevated))] text-[0.625rem]`}
+    >
+      <div className={`flex items-center gap-2.5 ${shop ? "flex-wrap" : ""}`}>
+        <Hint keys={[mod, "B"]} label="Fett" />
+        <Hint keys={[mod, "I"]} label="Kursiv" />
+        {shop ? (
+          <>
+            <Hint keys={[mod, "U"]} label="Unterstreichen" />
+            <Hint keys={["-"]} label="Liste" />
+            <Hint keys={["1."]} label="Nummeriert" />
+          </>
+        ) : (
+          <>
+            <Hint keys={["⌘", "K"]} label="Link" />
+            <Hint keys={["⌘", "⇧", "D"]} label="Durch." />
+          </>
+        )}
       </div>
-      <div className="flex items-center gap-1.5">
-        {/* The state is carried by the surface, the border and the weight of the
+      {!shop && (
+        <div className="flex items-center gap-1.5">
+          {/* The state is carried by the surface, the border and the weight of the
             label, not by colour alone. */}
-        <FooterButton
-          onClick={onToggleLineNumbers}
-          pressed={showLineNumbers}
-          title={showLineNumbers ? "Zeilennummern ausblenden" : "Zeilennummern einblenden"}
-        >
-          <ListNumbersIcon weight="duotone" aria-hidden="true" className="size-3" />
-          Nummern {showLineNumbers ? "an" : "aus"}
-        </FooterButton>
-        <FooterButton
-          onClick={onToggleLineWrap}
-          pressed={lineWrap}
-          title={lineWrap ? "Zeilenumbruch ausschalten" : "Zeilenumbruch einschalten"}
-        >
-          <TextAlignJustifyIcon weight="duotone" aria-hidden="true" className="size-3" />
-          Umbruch {lineWrap ? "an" : "aus"}
-        </FooterButton>
-        <FooterButton
-          onClick={onToggleWhitespace}
-          pressed={whitespace}
-          title={whitespace ? "Leerzeichen verbergen" : "Leerzeichen sichtbar machen"}
-        >
-          <DotOutlineIcon weight="duotone" aria-hidden="true" className="size-3" />
-          Leerraum {whitespace ? "an" : "aus"}
-        </FooterButton>
-        <FooterButton onClick={onOpenReference} title="Shortcodes nachschlagen">
-          <BracketsSquareIcon weight="duotone" aria-hidden="true" className="size-3" />
-          Shortcodes
-        </FooterButton>
-      </div>
+          <FooterButton
+            onClick={onToggleLineNumbers}
+            pressed={showLineNumbers}
+            title={showLineNumbers ? "Zeilennummern ausblenden" : "Zeilennummern einblenden"}
+          >
+            <ListNumbersIcon weight="duotone" aria-hidden="true" className="size-3" />
+            Nummern {showLineNumbers ? "an" : "aus"}
+          </FooterButton>
+          <FooterButton
+            onClick={onToggleLineWrap}
+            pressed={lineWrap}
+            title={lineWrap ? "Zeilenumbruch ausschalten" : "Zeilenumbruch einschalten"}
+          >
+            <TextAlignJustifyIcon weight="duotone" aria-hidden="true" className="size-3" />
+            Umbruch {lineWrap ? "an" : "aus"}
+          </FooterButton>
+          <FooterButton
+            onClick={onToggleWhitespace}
+            pressed={whitespace}
+            title={whitespace ? "Leerzeichen verbergen" : "Leerzeichen sichtbar machen"}
+          >
+            <DotOutlineIcon weight="duotone" aria-hidden="true" className="size-3" />
+            Leerraum {whitespace ? "an" : "aus"}
+          </FooterButton>
+          <FooterButton onClick={onOpenReference} title="Shortcodes nachschlagen">
+            <BracketsSquareIcon weight="duotone" aria-hidden="true" className="size-3" />
+            Shortcodes
+          </FooterButton>
+        </div>
+      )}
     </div>
   );
 }
@@ -697,6 +750,9 @@ function HintsBar({
 // --- Component ---
 
 export function MarkdownEditorCore({
+  mode = "full",
+  labelledBy,
+  maxLength,
   id,
   value,
   onChange,
@@ -709,12 +765,15 @@ export function MarkdownEditorCore({
   extensions: extraExtensions = EMPTY_EXTENSIONS,
   className = "",
 }: MarkdownEditorProps) {
-  const [lineWrap, setLineWrap] = React.useState(() => readStoredSwitch(WRAP_STORAGE_KEY, true));
-  const [showLineNumbers, setShowLineNumbers] = React.useState(() =>
-    readStoredSwitch(LINE_NUMBERS_STORAGE_KEY, true),
+  const shop = mode === "shop-description";
+  const [lineWrap, setLineWrap] = React.useState(
+    () => shop || readStoredSwitch(WRAP_STORAGE_KEY, true),
   );
-  const [showWhitespace, setShowWhitespace] = React.useState(() =>
-    readStoredSwitch(WHITESPACE_STORAGE_KEY, false),
+  const [showLineNumbers, setShowLineNumbers] = React.useState(
+    () => !shop && readStoredSwitch(LINE_NUMBERS_STORAGE_KEY, true),
+  );
+  const [showWhitespace, setShowWhitespace] = React.useState(
+    () => !shop && readStoredSwitch(WHITESPACE_STORAGE_KEY, false),
   );
   const [referenceOpen, setReferenceOpen] = React.useState(false);
 
@@ -744,18 +803,35 @@ export function MarkdownEditorCore({
   // editor content area (rowsHeight) AND the hints bar (~2.25rem).
   const wrapperHeight = resizable && showHints ? `calc(${rowsHeight} + 2.25rem)` : rowsHeight;
 
+  const { initialHeight, wrapper } = useRememberedHeight(id, resizable && !shop);
   const extensions = React.useMemo(
     () => [
-      ...(showLineNumbers ? [lineNumbers()] : []),
-      ...(showWhitespace ? [highlightWhitespace(), highlightLineEnds] : []),
-      markdown(),
-      highlightShortcodeSyntax,
-      shortcodeIndent,
-      shortcodeIndentOnInput,
-      shortcodeIndentOnPaste,
+      ...(!shop && showLineNumbers ? [lineNumbers()] : []),
+      ...(!shop && showWhitespace ? [highlightWhitespace(), highlightLineEnds] : []),
+      ...(labelledBy ? [EditorView.contentAttributes.of({ "aria-labelledby": labelledBy })] : []),
+      ...(maxLength !== undefined
+        ? [
+            EditorState.changeFilter.of(
+              (tr) =>
+                !tr.docChanged ||
+                tr.annotation(ExternalChange) ||
+                (tr.newDoc.length <= Math.max(maxLength, tr.startState.doc.length) &&
+                  !wrapper.current?.closest("fieldset:disabled")),
+            ),
+          ]
+        : []),
+      ...(shop
+        ? [shopMarkdown, shopKeymap]
+        : [
+            markdown(),
+            mdKeymap,
+            highlightShortcodeSyntax,
+            shortcodeIndent,
+            shortcodeIndentOnInput,
+            shortcodeIndentOnPaste,
+          ]),
       clearIndentOnlyLines,
-      ...(lineWrap ? [EditorView.lineWrapping] : []),
-      mdKeymap,
+      ...(shop || lineWrap ? [EditorView.lineWrapping] : []),
       markdownStructureKeymap,
       ...(onPaste
         ? [
@@ -771,10 +847,19 @@ export function MarkdownEditorCore({
       ...extraExtensions,
     ],
     // extraExtensions is spread from props, so the caller keeps it stable.
-    [onPaste, placeholder, extraExtensions, lineWrap, showLineNumbers, showWhitespace],
+    [
+      shop,
+      labelledBy,
+      maxLength,
+      wrapper,
+      onPaste,
+      placeholder,
+      extraExtensions,
+      lineWrap,
+      showLineNumbers,
+      showWhitespace,
+    ],
   );
-
-  const { initialHeight, wrapper } = useRememberedHeight(id, resizable);
 
   // On an editor that can be dragged, a height dragged before wins over both
   // the `height` prop and the one derived from `rows`. Those two are where the
@@ -813,6 +898,7 @@ export function MarkdownEditorCore({
           height={isFlexCol || resizable ? "100%" : height}
           minHeight={resizable ? undefined : height ? undefined : rowsHeight}
           basicSetup={{
+            ...(shop ? { autocompletion: false, highlightActiveLineGutter: false } : {}),
             lineNumbers: false,
             foldGutter: false,
             highlightActiveLine: false,
@@ -823,6 +909,7 @@ export function MarkdownEditorCore({
       </div>
       {showHints && (
         <HintsBar
+          shop={shop}
           lineWrap={lineWrap}
           onToggleLineWrap={toggleLineWrap}
           lineNumbers={showLineNumbers}
@@ -832,7 +919,9 @@ export function MarkdownEditorCore({
           onOpenReference={() => setReferenceOpen(true)}
         />
       )}
-      <MarkdownShortcodeReference open={referenceOpen} onClose={() => setReferenceOpen(false)} />
+      {!shop && (
+        <MarkdownShortcodeReference open={referenceOpen} onClose={() => setReferenceOpen(false)} />
+      )}
     </div>
   );
 }

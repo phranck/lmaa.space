@@ -8,6 +8,7 @@ import {
   type ColorScheme,
 } from "@/components/ui/ColorSchemeSegmentedControl.tsx";
 import { useI18n } from "@/context/I18nContext.tsx";
+import { resolveDashboardMediaPreviewUrl } from "@/features/system/media/dashboard-media-url.ts";
 import { api } from "@/lib/api.ts";
 
 interface EmailPreviewProps {
@@ -44,11 +45,11 @@ export function EmailPreview({
     debounceRef.current = setTimeout(() => {
       api
         .post<{ html: string }>("/admin/email-templates/preview", {
-          headerBannerUrl: headerBannerUrl || null,
+          headerBannerUrl: resolveDashboardMediaPreviewUrl(headerBannerUrl) || null,
           headerText: headerText || null,
           bodyText,
           footerText: footerText || null,
-          footerBannerUrl: footerBannerUrl || null,
+          footerBannerUrl: resolveDashboardMediaPreviewUrl(footerBannerUrl) || null,
           colorScheme,
         })
         .then(({ html }) => setSrcDoc(() => html))

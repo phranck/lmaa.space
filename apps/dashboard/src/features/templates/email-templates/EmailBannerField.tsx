@@ -8,6 +8,7 @@ import {
   RemoveActionButton,
 } from "@/components/ui/DashboardActionButton.tsx";
 import { useI18n } from "@/context/I18nContext.tsx";
+import { resolveDashboardMediaPreviewUrl } from "@/features/system/media/dashboard-media-url.ts";
 import { MediaImagePickerDialog } from "@/features/system/media/MediaImagePickerDialog.tsx";
 import { isEmailBannerImage } from "@/features/templates/email-templates/email-banner-images.ts";
 
@@ -58,7 +59,11 @@ export function EmailBannerField({ label, value, onChange }: EmailBannerFieldPro
           title={value || undefined}
         >
           {value ? (
-            <img src={value} alt="" className="size-full object-contain" />
+            <img
+              src={resolveDashboardMediaPreviewUrl(value)}
+              alt=""
+              className="size-full object-contain"
+            />
           ) : (
             <span className="flex items-center gap-1.5 text-xs text-[var(--ds-text-muted)]">
               <ImageIcon weight="duotone" className="size-4" aria-hidden />

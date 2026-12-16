@@ -16,6 +16,7 @@ import { recordBackgroundError } from "./background-errors.js";
 import { dispatchTemplateAssignments } from "./dispatch-template-assignments.js";
 import { renderEmailTemplate } from "./email-renderer.js";
 import { sendMail } from "./email.js";
+import { queueInvitation } from "./operator-mail.js";
 import type { PostContext } from "./post-context.js";
 import { hydrateShopOgImageInBackground } from "./preview-images.js";
 
@@ -77,6 +78,12 @@ export async function reviewAdminSubmission(input: ReviewAdminSubmissionInput) {
 
   if (!submission) {
     return failure("not_found");
+  }
+
+  // Both automated and manual reviews reach this point after commit. The
+  // invitation resolves its own recipient from the published shop by ID.
+  if (newShop && input.status === "approved") {
+    queueInvitation(newShop.id, "approval");
   }
 
   if (newShop && !submission.ogImage) {

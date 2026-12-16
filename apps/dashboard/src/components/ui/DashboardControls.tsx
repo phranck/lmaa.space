@@ -169,6 +169,7 @@ export interface DashboardComboboxProps extends Omit<
   fullWidth?: boolean;
   hint?: ReactNode;
   label?: ReactNode;
+  fitViewport?: boolean;
   matchTriggerWidth?: boolean;
   minWidthFromOptions?: boolean;
   onValueChange: (value: string) => void;
@@ -192,6 +193,7 @@ export function DashboardCombobox({
   hint,
   id,
   label,
+  fitViewport,
   matchTriggerWidth = true,
   minWidthFromOptions = false,
   onClick,
@@ -453,6 +455,7 @@ export function DashboardCombobox({
         activeValue={activeValue}
         disabledValues={disabledValues}
         listboxId={generatedListboxId}
+        fitViewport={fitViewport}
         matchTriggerWidth={matchTriggerWidth}
         onActiveValueChange={setActiveValue}
         onOpenChange={setOpen}

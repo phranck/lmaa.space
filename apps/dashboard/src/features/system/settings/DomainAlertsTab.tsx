@@ -475,7 +475,7 @@ export const DomainAlertsTab = memo(function DomainAlertsTab({ active }: DomainA
 
       {rules.length === 0 ? (
         <ContentUnavailableView
-          chromeless
+          chromeless={active}
           icon={<WarningCircleIcon weight="duotone" aria-hidden />}
           title={t.emptyTitle}
           subtitle={t.emptyHint}

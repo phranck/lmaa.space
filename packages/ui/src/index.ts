@@ -144,7 +144,7 @@ export { REGION_FLAGS, createDefaultRegionOptions, createRegionOptions } from ".
 export type { RegionCode, RegionSelectMessages, RegionSelectProps } from "./RegionSelect.tsx";
 export type { RegionSelectOption } from "./RegionOptions.ts";
 /** Shared social media editor component and contracts. */
-export { SocialMediaEditor } from "./SocialMediaEditor.tsx";
+export { SocialMediaEditor, getSocialMediaEditorMessages } from "./SocialMediaEditor.tsx";
 /** Re-exported contracts for `SocialMediaEditor`. */
 export type { SocialMediaEditorMessages, SocialMediaEditorProps } from "./SocialMediaEditor.tsx";
 /** Read-only social media icon links (server-renderable). */

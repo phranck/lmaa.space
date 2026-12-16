@@ -84,6 +84,7 @@ export interface ShopSummary {
  * Admin list item with enough data to open the editor without a blocking detail fetch.
  */
 export interface AdminShopListItem extends ShopSummary {
+  updatedAt?: string;
   description: string;
   shipping: string;
   contactEmail?: string | null;

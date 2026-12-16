@@ -11,10 +11,12 @@ import type {
 } from "@lmaa/shared";
 
 import { db } from "../db/client.js";
-import { deadLinkReports, shopCategories, shops } from "../db/schema.js";
+import { deadLinkReports, operatorAccess, shopCategories, shops, shopSlugs } from "../db/schema.js";
 import type { Shop as DbShop } from "../db/schema.js";
+import { HttpError } from "../lib/http.js";
 import type { HeadquartersInput } from "./headquarters.js";
 import { loadShopHeadquartersMap, upsertShopHeadquarters } from "./headquarters.js";
+import { shopImage } from "./shop-image.js";
 import { assignCanonicalShopSlug } from "./shop-slugs.js";
 
 /**
@@ -39,6 +41,7 @@ export interface CreateAdminShopData {
  * Partial patch payload for admin shop updates.
  */
 export interface UpdateAdminShopData {
+  expectedUpdatedAt?: string;
   name?: string;
   url?: string;
   categoryIds?: number[];
@@ -74,12 +77,13 @@ export async function listAdminShops(visibility?: ShopVisibility): Promise<Admin
            s.shop_check_notes as "shopCheckNotes",
            s.social_media as "socialMedia",
            s.payment_methods as "paymentMethods",
-           s.og_image as "ogImage",
+           ${shopImage("s")} as "ogImage",
            s.logo_background_color as "logoBackgroundColor",
            s.visibility,
            s.delete_reason as "deleteReason",
            s.deleted_was_reported as "deletedWasReported",
            s.created_at as "createdAt",
+           to_char(s.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "updatedAt",
            s.visibility_changed_at as "visibilityChangedAt",
            u.username as "deletedByUsername",
            u.first_name as "deletedByFirstName",
@@ -127,7 +131,7 @@ export async function getAdminShopById(id: number): Promise<SharedShop | null> {
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
            s.url, s.region, s.pickup, s.shipping, s.description,
-           s.og_image as "ogImage", s.logo_background_color as "logoBackgroundColor",
+           ${shopImage("s")} as "ogImage", s.logo_background_color as "logoBackgroundColor",
            s.contact_email as "contactEmail",
            s.shop_check_notes as "shopCheckNotes",
            s.like_count as "likeCount",
@@ -139,7 +143,7 @@ export async function getAdminShopById(id: number): Promise<SharedShop | null> {
            s.review_data as "reviewData",
            s.social_media as "socialMedia",
            s.payment_methods as "paymentMethods",
-           s.created_at as "createdAt", s.updated_at as "updatedAt",
+           s.created_at as "createdAt", to_char(s.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "updatedAt",
            COALESCE(
              json_agg(json_build_object('id', c.id, 'slug', c.slug, 'name', c.name))
              FILTER (WHERE c.id IS NOT NULL),
@@ -211,6 +215,7 @@ export async function updateAdminShop(
   return db.transaction(async (tx) => {
     const {
       categoryIds,
+      expectedUpdatedAt,
       contactEmail,
       headquarters,
       needsReview,
@@ -219,22 +224,49 @@ export async function updateAdminShop(
       ...shopData
     } = data;
 
+    // Compare the original form version after waiting for any operator write.
+    const [previous] = await tx
+      .select({ name: shops.name, contactEmail: shops.contactEmail, updatedAt: shops.updatedAt })
+      .from(shops)
+      .where(eq(shops.id, id))
+      .for("update");
+    if (!previous) return null;
+    if (
+      expectedUpdatedAt !== undefined &&
+      Date.parse(expectedUpdatedAt) !== previous.updatedAt.getTime()
+    )
+      throw new HttpError(
+        409,
+        "Der Shop wurde inzwischen geändert. Bitte lade die Seite neu und prüfe deine Änderungen.",
+        "SHOP_STALE",
+      );
     const [shop] = await tx
       .update(shops)
       .set({
         ...shopData,
-        contactEmail: contactEmail || null,
+        ...(contactEmail !== undefined ? { contactEmail: contactEmail || null } : {}),
         ...(shopCheckNotes !== undefined ? { shopCheckNotes } : {}),
         ...(needsReview !== undefined ? { needsReview } : {}),
         ...(reviewData !== undefined ? { reviewData } : {}),
-        updatedAt: new Date(),
+        updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
       })
       .where(eq(shops.id, id))
       .returning();
 
     let slug: string | null = null;
     if (shop) {
-      slug = await assignCanonicalShopSlug(tx, shop.id, shop.name);
+      if (previous.contactEmail !== shop.contactEmail)
+        await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
+      if (previous.name !== shop.name) {
+        slug = await assignCanonicalShopSlug(tx, shop.id, shop.name);
+      } else {
+        const [current] = await tx
+          .select({ slug: shopSlugs.slug })
+          .from(shopSlugs)
+          .where(eq(shopSlugs.shopId, id));
+        if (!current) throw new Error("Missing canonical shop slug");
+        slug = current.slug;
+      }
 
       if (categoryIds !== undefined) {
         await tx.delete(shopCategories).where(eq(shopCategories.shopId, id));
@@ -321,6 +353,7 @@ export async function markAdminShopDeleted(
       .returning({ id: shops.id });
 
     if (updated) {
+      await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
       await tx.delete(deadLinkReports).where(eq(deadLinkReports.shopId, id));
     }
 
@@ -338,7 +371,7 @@ export async function markAdminShopDeleted(
  * @param id - Shop id.
  * @param visibility - Target visibility.
  * @param options - Optional rejection payload (only used when visibility is `"rejected"`).
- * @returns `true` if a row was updated, `false` when shop not found.
+ * @returns Previous visibility under the row lock, or null when the shop was not found.
  */
 export async function setAdminShopVisibility(
   id: number,
@@ -348,25 +381,34 @@ export async function setAdminShopVisibility(
     rejectionAdminNote?: string | null;
     rejectionLongText?: string | null;
   },
-): Promise<boolean> {
+): Promise<ShopVisibility | null> {
   const isRejected = visibility === "rejected";
-  const now = new Date();
-  const [updated] = await db
-    .update(shops)
-    .set({
-      visibility,
-      deletedBy: null,
-      deletedWasReported: false,
-      deleteReason: isRejected ? null : null,
-      rejectionToken: isRejected ? (options?.rejectionToken ?? null) : null,
-      rejectionAdminNote: isRejected ? (options?.rejectionAdminNote ?? null) : null,
-      rejectionLongText: isRejected ? (options?.rejectionLongText ?? null) : null,
-      visibilityChangedAt: now,
-      updatedAt: now,
-    })
-    .where(eq(shops.id, id))
-    .returning({ id: shops.id });
-  return Boolean(updated);
+  return db.transaction(async (tx) => {
+    const [previous] = await tx
+      .select({ visibility: shops.visibility })
+      .from(shops)
+      .where(eq(shops.id, id))
+      .for("update");
+    if (!previous) return null;
+    const now = new Date();
+    const [updated] = await tx
+      .update(shops)
+      .set({
+        visibility,
+        deletedBy: null,
+        deletedWasReported: false,
+        deleteReason: isRejected ? null : null,
+        rejectionToken: isRejected ? (options?.rejectionToken ?? null) : null,
+        rejectionAdminNote: isRejected ? (options?.rejectionAdminNote ?? null) : null,
+        rejectionLongText: isRejected ? (options?.rejectionLongText ?? null) : null,
+        visibilityChangedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(shops.id, id))
+      .returning({ id: shops.id });
+    if (updated) await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
+    return updated ? previous.visibility : null;
+  });
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   shops,
   submissions,
 } from "../db/schema.js";
+import { shopImage } from "./shop-image.js";
 
 /**
  * Shared shop shape used in public list/category queries.
@@ -178,7 +179,7 @@ export async function listPublicShopsByCategoryId(categoryId: number) {
       pickup: shops.pickup,
       shipping: shops.shipping,
       description: shops.description,
-      ogImage: shops.ogImage,
+      ogImage: shopImage("shops"),
       logoBackgroundColor: shops.logoBackgroundColor,
       socialMedia: shops.socialMedia,
       paymentMethods: shops.paymentMethods,
@@ -203,7 +204,7 @@ export async function listAllPublicShopsWithCategories() {
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
            s.url, s.region, s.pickup, s.shipping, s.description,
-           s.og_image as "ogImage",
+           ${shopImage("s")} as "ogImage",
            s.logo_background_color as "logoBackgroundColor",
            s.social_media as "socialMedia",
            s.payment_methods as "paymentMethods",
@@ -251,7 +252,7 @@ export async function searchPublicShops(
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
            s.url, s.region, s.pickup, s.shipping, s.description,
-           s.og_image as "ogImage",
+           ${shopImage("s")} as "ogImage",
            s.logo_background_color as "logoBackgroundColor",
            s.is_active as "isActive",
            s.social_media as "socialMedia",
@@ -489,7 +490,7 @@ export async function listPublicRejectedShops({
         'shop'::text AS source,
         s.id AS id,
         s.name AS "shopName",
-        s.og_image AS "ogImage",
+        ${shopImage("s")} AS "ogImage",
         s.logo_background_color AS "logoBackgroundColor",
         s.created_at AS "submittedAt",
         s.updated_at AS "rejectedAt",
@@ -670,7 +671,7 @@ export async function getFullPublicShopById(id: number) {
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
            s.url, s.region, s.pickup, s.shipping, s.description,
-           s.og_image as "ogImage",
+           ${shopImage("s")} as "ogImage",
            s.logo_background_color as "logoBackgroundColor",
            s.social_media as "socialMedia",
            s.payment_methods as "paymentMethods",

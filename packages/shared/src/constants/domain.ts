@@ -8,6 +8,58 @@ export const REGION_CODES = ["DE", "AT", "CH", "EU", "WORLD"] as const;
  */
 export type RegionCode = (typeof REGION_CODES)[number];
 
+/** Project countries available when choosing a shop headquarters. */
+export const EUROPEAN_COUNTRY_CODES: readonly string[] = [
+  "AD",
+  "AL",
+  "AM",
+  "AT",
+  "AZ",
+  "BA",
+  "BE",
+  "BG",
+  "BY",
+  "CH",
+  "CY",
+  "CZ",
+  "DE",
+  "DK",
+  "EE",
+  "ES",
+  "FI",
+  "FR",
+  "GB",
+  "GE",
+  "GR",
+  "HR",
+  "HU",
+  "IE",
+  "IS",
+  "IT",
+  "LI",
+  "LT",
+  "LU",
+  "LV",
+  "MC",
+  "MD",
+  "ME",
+  "MK",
+  "MT",
+  "NL",
+  "NO",
+  "PL",
+  "PT",
+  "RO",
+  "RS",
+  "SE",
+  "SI",
+  "SK",
+  "SM",
+  "TR",
+  "UA",
+  "VA",
+];
+
 /**
  * Available admin roles in ascending order of permissions.
  */

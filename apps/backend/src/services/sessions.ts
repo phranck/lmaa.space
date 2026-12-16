@@ -1,23 +1,18 @@
-import { lt } from "drizzle-orm";
+import { lt, lte } from "drizzle-orm";
 
 import { env } from "../config/env.js";
 import { db } from "../db/client.js";
-import { sessions } from "../db/schema.js";
+import { operatorAccess, sessions } from "../db/schema.js";
 import { logger } from "../lib/logger.js";
 
-/**
- * Delete expired sessions from the database.
- * Runs periodically to prevent session table bloat.
- */
-async function cleanupExpiredSessions(): Promise<{ purged: number }> {
+/** Remove expired credentials without fetching identifiers or pending email addresses. */
+async function cleanupExpiredSessions() {
   const now = new Date();
-
-  const result = await db
-    .delete(sessions)
-    .where(lt(sessions.expiresAt, now))
-    .returning({ id: sessions.id });
-
-  return { purged: result.length };
+  const [admin, operator] = await Promise.all([
+    db.delete(sessions).where(lt(sessions.expiresAt, now)),
+    db.delete(operatorAccess).where(lte(operatorAccess.expiresAt, now)),
+  ]);
+  return { purged: admin.count, operatorPurged: operator.count };
 }
 
 /**
@@ -29,9 +24,9 @@ export function startSessionCleanupJob(): NodeJS.Timeout {
 
   const timer = setInterval(async () => {
     try {
-      const { purged } = await cleanupExpiredSessions();
-      if (purged > 0) {
-        logger.info({ purged }, "session cleanup: purged expired sessions");
+      const { purged, operatorPurged } = await cleanupExpiredSessions();
+      if (purged > 0 || operatorPurged > 0) {
+        logger.info({ purged, operatorPurged }, "Purged expired sessions and operator credentials");
       }
     } catch (error) {
       logger.error({ err: error }, "session cleanup error");
