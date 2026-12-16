@@ -6,7 +6,14 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { db } from "../db/client.js";
-import { shops, shopSlugs, operatorProfiles, operatorMail, emailTemplates } from "../db/schema.js";
+import {
+  shops,
+  shopSlugs,
+  operatorProfiles,
+  operatorMail,
+  emailTemplates,
+  operatorTemplateBindings,
+} from "../db/schema.js";
 import { adminOperatorRoutes } from "../routes/admin/operator.js";
 
 const { config, provider, staging, allowed } = vi.hoisted(() => ({
@@ -53,7 +60,14 @@ beforeEach(() => {
   vi.stubEnv("LOCAL_STAGING", "false");
   config.NODE_ENV = "production";
   fixture = new DatabaseSync(":memory:");
-  for (const table of [shops, shopSlugs, operatorProfiles, operatorMail, emailTemplates]) {
+  for (const table of [
+    shops,
+    shopSlugs,
+    operatorProfiles,
+    operatorMail,
+    emailTemplates,
+    operatorTemplateBindings,
+  ]) {
     const cols = Object.values(getTableColumns(table)).map(
       (c) =>
         '"' +

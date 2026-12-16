@@ -1,11 +1,11 @@
 import type { OperatorApprovalChoice, OperatorApprovalIssue } from "@lmaa/shared";
 
+import { db } from "../db/client.js";
+import { getOperatorTemplate } from "../db/operator-template-keys.js";
 import type { EmailTemplate } from "../db/schema.js";
 import { getEmailTemplateById, listEmailTemplates } from "../repositories/email-templates.js";
 import { renderEmailTemplate } from "./email-renderer.js";
-import { approvalTemplateName, edit } from "./operator-templates.js";
-
-export { approvalTemplateName };
+import { edit } from "./operator-templates.js";
 
 export async function renderDefaultApproval(
   template: EmailTemplate,
@@ -68,11 +68,14 @@ export async function inspectTemplate(
 
 export async function listOperatorApprovalTemplates() {
   const choices: OperatorApprovalChoice[] = [];
-  for (const template of await listEmailTemplates()) {
+  const [standard, templates] = await Promise.all([
+    getOperatorTemplate(db, "approval"),
+    listEmailTemplates(),
+  ]);
+  for (const template of templates) {
     const { id, name, isSystemTemplate } = template;
-    // The system default is selected by clearing the override. Its configured
-    // body receives a separate editor link at send time when necessary.
-    const isDefault = isSystemTemplate && name === approvalTemplateName;
+    // The bound template receives a separate editor link when needed, even if pinned by ID.
+    const isDefault = id === standard?.id;
     const issues = isDefault ? [] : (await inspectTemplate(template, sample)).issues;
     choices.push({ id, name, isSystemTemplate, isDefault, issues });
   }
@@ -85,5 +88,15 @@ export async function renderOperatorApproval(
 ) {
   if (!/^[1-9]\d{0,9}$/.test(value) || Number(value) > 2147483647) return null;
   const template = await getEmailTemplateById(Number(value));
-  return template ? (await inspectTemplate(template, variables)).rendered : null;
+  if (!template) return null;
+  const { rendered, issues } = await inspectTemplate(template, variables);
+  if (
+    rendered ||
+    issues.some((issue) => issue.code !== "missing_link" && issue.code !== "invalid_link")
+  )
+    return rendered;
+  const standard = await getOperatorTemplate(db, "approval");
+  return standard && standard.id === template.id
+    ? renderDefaultApproval(template, variables)
+    : null;
 }

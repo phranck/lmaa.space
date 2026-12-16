@@ -17,30 +17,44 @@ let failWrite = false;
 let customSubject = "";
 let approvalSetting = "";
 type Registered = {
+  isSystemTemplate: boolean;
+  id: number;
   subject: string;
   bodyText: string;
   headerBannerUrl: string | null;
 };
+const bindings = new Map<Kind, number>();
 const registered = new Map<string, Registered>();
 const imagePattern = /<img src="https:\/\/lmaa\.space\/email-masthead\.jpg"/g;
 let registrationSql = "";
-let registrationParams: unknown[] = [];
+let failBinding = false;
 
 // Drizzle builds the actual predicates. A fixture handles only the expected SQL,
 // so even the production-mode branches cannot connect to Postgres.
 const fixture = drizzle(async (sql, params) => {
-  if (sql.startsWith('insert into "email_templates"')) {
+  if (sql.startsWith('insert into "operator_template_bindings"')) {
+    if (failBinding) throw new Error("Binding rejected");
+    for (let i = 0; i < params.length; i += 2) bindings.set(params[i], params[i + 1]);
+  } else if (sql.startsWith('insert into "email_templates"')) {
     registrationSql = sql;
-    registrationParams = params;
-    for (let i = 0; i < 35; i += 5) {
-      const [name, subject, headerBannerUrl, bodyText, system] = params.slice(i, i + 5);
-      assert.equal(system, true);
-      if (!registered.has(name)) registered.set(name, { subject, headerBannerUrl, bodyText });
-    }
+
+    assert.match(sql, /returning "id"/);
+    const [name, subject, headerBannerUrl, bodyText, system] = params;
+    assert.equal(system, true);
+    assert.ok(!registered.has(name));
+    const id = registered.size + 1;
+    registered.set(name, { id, subject, headerBannerUrl, bodyText, isSystemTemplate: system });
+    return { rows: [[id]] };
   } else if (sql.includes('from "app_settings"')) {
     assert.equal(params[0], "notifications.operatorApproval.templateId");
     return { rows: [[approvalSetting]] };
-  } else if (sql.includes('from "email_templates"')) {
+  } else if (
+    sql.includes('from "email_templates"') ||
+    sql.includes('from "operator_template_bindings"')
+  ) {
+    if (sql.includes('from "operator_template_bindings"') && !sql.includes("join")) {
+      return { rows: [...bindings] };
+    }
     if (params[0] === 35 || params[0] === 36) {
       const body = params[0] === 35 ? "Copy text [Edit]({{editorUrl}})" : "Invalid {{code}}";
       return {
@@ -79,20 +93,31 @@ const fixture = drizzle(async (sql, params) => {
           ],
         ],
       };
-    const fields = registered.get(params[0]);
-    if (!fields) return { rows: [] };
+    if (sql.includes("for update")) {
+      assert.equal(registered.size, 0);
+      return { rows: [] };
+    }
+    if (params[0] === 34) return { rows: [] };
+    assert.match(sql, /inner join "operator_template_bindings"/);
+    assert.match(sql, /"purpose" = \$1/);
+
+    const entry = [...registered].find(([, row]) => row.id === bindings.get(params[0]));
+    if (!entry) return { rows: [] };
+    const [name, fields] = entry;
+    if (sql.includes('"is_system_template" =') && fields.isSystemTemplate !== params[1])
+      return { rows: [] };
     return {
       rows: [
         [
-          1,
-          params[0],
+          fields.id,
+          name,
           customSubject || fields.subject,
           fields.headerBannerUrl,
           null,
           fields.bodyText,
           null,
           null,
-          true,
+          fields.isSystemTemplate,
           new Date(),
           new Date(),
         ],
@@ -141,7 +166,19 @@ async function load(
   vi.doMock("../services/background-errors.js", () => ({ recordBackgroundError: log }));
   vi.doMock("../db/client.js", () => ({
     db: Object.assign(fixture, {
-      transaction: (run: (tx: typeof fixture) => Promise<unknown>) => run(fixture),
+      transaction: async (run: (tx: typeof fixture) => Promise<unknown>) => {
+        const before = [...registered];
+        const assigned = [...bindings];
+        try {
+          return await run(fixture);
+        } catch (error) {
+          registered.clear();
+          bindings.clear();
+          for (const [name, row] of before) registered.set(name, row);
+          for (const [purpose, id] of assigned) bindings.set(purpose, id);
+          throw error;
+        }
+      },
     }),
   }));
   const service = await import("../services/operator-mail.js");
@@ -158,12 +195,15 @@ beforeEach(() => {
   provider.mockReset();
   log.mockReset();
   vi.stubGlobal("fetch", provider);
+  vi.stubEnv("OPERATOR_TEMPLATE_BINDINGS", undefined);
   vi.stubEnv("OPERATOR_EMAIL_ENABLED", "true");
   outcomes.length = 0;
   registered.clear();
+  bindings.clear();
   sent = false;
   state = "pending";
   failWrite = false;
+  failBinding = false;
   customSubject = "";
   approvalSetting = "";
 });
@@ -171,6 +211,189 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+const kinds = [
+  "approval",
+  "invitation",
+  "code",
+  "confirm",
+  "changed",
+  "revoke",
+  "deletion",
+] as const;
+type Kind = (typeof kinds)[number];
+
+function rename(kind: Kind, oldName: string, newName: string) {
+  const row = registered.get(oldName);
+  assert.ok(row);
+  assert.equal(bindings.get(kind), row.id);
+  registered.delete(oldName);
+  registered.set(newName, {
+    ...row,
+    subject: "Edited " + kind,
+    bodyText: "Preserved " + kind + "\n\n" + row.bodyText,
+    headerBannerUrl: null,
+  });
+}
+
+describe("operator template identity", () => {
+  it.each(kinds)("delivers the edited %s template after a rename", async (kind) => {
+    const { operatorMessage, templates } = await load();
+    rename(kind, "Shop · " + templates[kind][0], "Renamed " + kind);
+    respond(acceptance);
+    const outcome = await operatorMessage(shop, shop.contactEmail, kind, {
+      code: "12345678",
+      token: "fixture",
+    });
+    expect(outcome).toBe("accepted");
+    expect(provider).toHaveBeenCalledOnce();
+    const message = JSON.parse(provider.mock.calls[0][1].body);
+    expect(message.subject).toBe("Edited " + kind);
+    expect(message.html_body).toContain("Preserved " + kind);
+    expect(outcomes).toEqual([[shop.id, kind, "accepted"]]);
+  });
+
+  it("uses the login code content even when login and deletion names are swapped", async () => {
+    const { operatorMessage, templates } = await load();
+    const login = "Shop · " + templates.code[0];
+    const deletion = "Shop · " + templates.deletion[0];
+    rename("code", login, "Temporary");
+    rename("deletion", deletion, login);
+    const row = registered.get("Temporary");
+    assert.ok(row);
+    registered.delete("Temporary");
+    registered.set(deletion, row);
+    respond(acceptance);
+    await operatorMessage(shop, shop.contactEmail, "code", { code: "12345678" });
+    const message = JSON.parse(provider.mock.calls[0][1].body);
+    expect(message.subject).toBe("Edited code");
+    expect(message.html_body).toContain("10 Minuten");
+    expect(message.html_body).not.toContain("unwiderruflich");
+  });
+
+  it("never substitutes a same-named unbound system template for a missing key", async () => {
+    const { operatorMessage, templates } = await load();
+    const name = "Shop · " + templates.code[0];
+    bindings.delete("code");
+    registered.set(name, {
+      id: 700,
+      isSystemTemplate: true,
+      subject: "Unbound",
+      bodyText: "Unrelated",
+      headerBannerUrl: null,
+    });
+    respond(acceptance);
+    expect(await operatorMessage(shop, shop.contactEmail, "code", { code: "12345678" })).toBe(
+      "failed",
+    );
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it("binds all seven purposes to registered templates on a fresh installation", async () => {
+    const { templates } = await load();
+    expect(bindings.size).toBe(7);
+    for (const kind of kinds) {
+      expect(bindings.get(kind)).toBe(registered.get("Shop · " + templates[kind][0])?.id);
+    }
+  });
+
+  it("rolls back new templates if binding their purpose fails", async () => {
+    failBinding = true;
+    await expect(load()).rejects.toThrow(/Binding rejected|operator_template_bindings/);
+    expect(registered.size).toBe(0);
+    expect(bindings.size).toBe(0);
+  });
+
+  function shareListingTemplate(templates: Awaited<ReturnType<typeof load>>["templates"]) {
+    rename("approval", "Shop · " + templates.approval[0], "Shop · Dein Shop ist gelistet (2)");
+    rename("invitation", "Shop · " + templates.invitation[0], "Shop · Dein Shop ist gelistet (1)");
+    const shared = registered.get("Shop · Dein Shop ist gelistet (2)");
+    assert.ok(shared);
+    bindings.set("invitation", shared.id);
+    return shared;
+  }
+
+  it.each(kinds)("delivers bound %s when all seven legacy flags are false", async (kind) => {
+    const { templates, operatorMessage } = await load();
+    const shared = shareListingTemplate(templates);
+    for (const row of registered.values()) row.isSystemTemplate = false;
+    const before = structuredClone({ registered, bindings });
+    const listing = kind === "approval" || kind === "invitation";
+    respond(acceptance);
+    expect(
+      await operatorMessage(shop, shop.contactEmail, kind, {
+        code: "12345678",
+        token: "fixture",
+      }),
+    ).toBe("accepted");
+    expect(provider).toHaveBeenCalledOnce();
+    const message = JSON.parse(provider.mock.calls[0][1].body);
+    expect(message.subject).toBe(listing ? shared.subject : templates[kind][0]);
+    if (listing) expect(message.html_body).toContain("Preserved approval");
+    expect(message.html_body).not.toContain("Preserved invitation");
+    expect({ registered, bindings }).toEqual(before);
+  });
+
+  it.each(["approval", "invitation"] as const)(
+    "uses the same bound (2) for %s and leaves (1) unused",
+    async (kind) => {
+      const { templates, inviteOperator } = await load();
+      const shared = shareListingTemplate(templates);
+      respond(acceptance);
+      expect(await inviteOperator(shop.id, kind)).toBe("accepted");
+      const message = JSON.parse(provider.mock.calls[0][1].body);
+      expect(message.subject).toBe(shared.subject);
+      expect(message.html_body).toContain("Preserved approval");
+      expect(message.html_body).not.toContain("Preserved invitation");
+    },
+  );
+
+  it("retains a shared binding and the unbound (1) unchanged across restarts", async () => {
+    const { templates } = await load();
+    shareListingTemplate(templates);
+    for (const kind of kinds.slice(2))
+      rename(kind, "Shop · " + templates[kind][0], "Renamed " + kind);
+    const before = structuredClone({ registered, bindings });
+    const { registerOperatorTemplates } = await import("../services/operator-templates.js");
+    for (let run = 0; run < 2; run++) {
+      await registerOperatorTemplates(fixture);
+      expect(registered.size).toBe(7);
+      expect({ registered, bindings }).toEqual(before);
+    }
+  });
+
+  it("keeps a compatible explicit ID ahead of the renamed approval default", async () => {
+    const { inviteOperator, templates } = await load();
+    rename("approval", "Shop · " + templates.approval[0], "Renamed approval");
+    approvalSetting = "35";
+    respond(acceptance);
+    expect(await inviteOperator(shop.id, "approval")).toBe("accepted");
+    expect(JSON.parse(provider.mock.calls[0][1].body).subject).toBe("Copy subject");
+  });
+
+  it("keeps all renamed rows and their edited contents unchanged across two restarts", async () => {
+    const { templates } = await load();
+    for (const kind of kinds) rename(kind, "Shop · " + templates[kind][0], "Renamed " + kind);
+    const before = structuredClone(registered);
+    const { registerOperatorTemplates } = await import("../services/operator-templates.js");
+    for (let run = 0; run < 2; run++) {
+      await registerOperatorTemplates(fixture);
+      expect(registered.size).toBe(before.size);
+      expect(registered).toEqual(before);
+      expect(registrationSql).not.toContain("do update");
+    }
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the renamed approval key when the selected ID disappears", async () => {
+    const { inviteOperator, templates } = await load();
+    rename("approval", "Shop · " + templates.approval[0], "Renamed approval");
+    approvalSetting = "34";
+    respond(acceptance);
+    expect(await inviteOperator(shop.id, "approval")).toBe("accepted");
+    expect(JSON.parse(provider.mock.calls[0][1].body).subject).toBe("Edited approval");
+  });
 });
 
 describe("operator mail", () => {
@@ -223,26 +446,18 @@ describe("operator mail", () => {
     expect(system.bodyText).toBe("Individual text\n\n```\n[ ]({{editorUrl}})");
     expect(html).toContain(">Shop bearbeiten</a>");
   });
-  it("limits the atomic backfill to untouched matching system defaults and preserves later removals", async () => {
+  it("leaves removed banners and existing default content intact on startup", async () => {
     const { templates } = await load();
     expect([...registered.keys()]).toEqual(
       Object.values(templates).map(([subject]) => "Shop · " + subject),
     );
-    // Check the emitted PostgreSQL predicate, not a second implementation of it in the mock.
-    const conflict = registrationSql.split('on conflict ("name") do update set ')[1];
-    const [set, where] = conflict.split(" where ");
-    expect(set).toBe('"header_banner_url" = $36, "updated_at" = now()');
-    expect(registrationParams.slice(35)).toEqual([registrationParams[2], true]);
-    expect(where.replaceAll('"email_templates".', "").slice(1, -1).split(" and ")).toEqual([
-      '"is_system_template" = $37',
-      '"created_at" = "updated_at"',
-      '"subject" = excluded.subject',
-      '"body_text" = excluded.body_text',
-      '"header_banner_url" is null',
-      '"header_text" is null',
-      '"footer_banner_url" is null',
-      '"footer_text" is null',
-    ]);
+    for (const row of registered.values()) row.headerBannerUrl = null;
+    const before = structuredClone(registered);
+    registrationSql = "";
+    const { registerOperatorTemplates } = await import("../services/operator-templates.js");
+    await registerOperatorTemplates(fixture);
+    expect(registrationSql).toBe("");
+    expect(registered).toEqual(before);
   });
   it("renders one public masthead for every default in both dashboard themes", async () => {
     await load("development");
@@ -361,6 +576,7 @@ describe("operator mail", () => {
     failWrite = true;
     await expect(inviteOperator(42)).rejects.toThrow(/operator_mail|storage unavailable/);
     failWrite = false;
+    failBinding = false;
     await inviteOperator(42);
     await inviteOperator(42, "invitation", true);
     expect(state).toBe("sending");

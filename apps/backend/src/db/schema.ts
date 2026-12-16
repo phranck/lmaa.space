@@ -689,6 +689,25 @@ export const emailTemplates = pgTable("email_templates", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+/** One stable default per purpose. Approval and invitation may share a template. */
+export const operatorTemplateBindings = pgTable(
+  "operator_template_bindings",
+  {
+    purpose: text("purpose")
+      .$type<"approval" | "invitation" | "code" | "confirm" | "changed" | "revoke" | "deletion">()
+      .primaryKey(),
+    templateId: integer("template_id")
+      .notNull()
+      .references(() => emailTemplates.id, { onDelete: "restrict" }),
+  },
+  (table) => [
+    check(
+      "operator_template_purpose",
+      sql`${table.purpose} IN ('approval', 'invitation', 'code', 'confirm', 'changed', 'revoke', 'deletion')`,
+    ),
+  ],
+);
+
 /**
  * Inferred select type for `email_templates`.
  */

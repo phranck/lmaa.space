@@ -757,6 +757,13 @@
       "when": 1797441807287,
       "tag": "0107_operator_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1797460303275,
+      "tag": "0108_operator_template_bindings",
+      "breakpoints": true
     }
   ]
 }

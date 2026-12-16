@@ -4,21 +4,17 @@ import { SETTINGS_KEYS } from "@lmaa/shared";
 
 import { env } from "../config/env.js";
 import { db } from "../db/client.js";
-import {
-  emailTemplates,
-  operatorMail,
-  operatorProfiles as profiles,
-  shops,
-  shopSlugs,
-} from "../db/schema.js";
+import { getOperatorTemplate } from "../db/operator-template-keys.js";
+import { operatorMail, operatorProfiles as profiles, shops, shopSlugs } from "../db/schema.js";
 import { extractRecipientAddress } from "../lib/email-address.js";
 import { logger } from "../lib/logger.js";
 import { getSetting } from "../repositories/app-settings.js";
 import { renderEmailTemplate } from "./email-renderer.js";
 import { sendMail, sendStagingCode, stagingCodeAllowed } from "./email.js";
 import { renderDefaultApproval, renderOperatorApproval } from "./operator-approval-template.js";
+import { renderCampaignTemplate, type CampaignSelection } from "./operator-campaign-template.js";
 import { staleAfter } from "./operator-dispatch.js";
-import { templateName, templates } from "./operator-templates.js";
+import { templates } from "./operator-templates.js";
 
 export { templates };
 type Kind = keyof typeof templates;
@@ -49,12 +45,7 @@ async function renderOperatorMail(kind: Kind, variables: Record<string, string>)
       );
     }
   }
-  const [template] = await db
-    .select()
-    .from(emailTemplates)
-    .where(
-      and(eq(emailTemplates.name, templateName(kind)), eq(emailTemplates.isSystemTemplate, true)),
-    );
+  const template = await getOperatorTemplate(db, kind);
   if (!template) return null;
   return kind === "approval"
     ? renderDefaultApproval(template, variables)
@@ -154,7 +145,7 @@ export async function inviteOperator(
   id: number,
   kind: "approval" | "invitation" = "invitation",
   retry = false,
-  reviewed?: { at: Date | null },
+  reviewed?: { at: Date | null; template?: CampaignSelection },
 ) {
   if (!productionMailEnabled()) return;
   const attemptedAt = new Date();
@@ -173,15 +164,27 @@ export async function inviteOperator(
       .for("update");
     const recipient = extractRecipientAddress(shop?.contactEmail);
     if (!shop || !recipient) return;
+    const shopPageUrl = new URL("/shop/" + shop.slug, env.FRONTEND_URL).href;
+    const rendered =
+      kind === "invitation" && reviewed?.template
+        ? await renderCampaignTemplate(tx, reviewed.template, {
+            shopName: shop.name,
+            shopPageUrl,
+            editorUrl: new URL("/edit-shop/" + shop.id, env.FRONTEND_URL).href,
+          })
+        : null;
     const claim = await reserveInvitation(tx, id, attemptedAt, retry, reviewed);
-    return claim ? shop : undefined;
+    return claim ? { shop, recipient, rendered, shopPageUrl } : undefined;
   });
   if (!claimed) return;
   // The reservation commits before I/O. If persistence fails after the POST,
   // "sending" remains locked against retries until manual reconciliation.
-  const outcome = await dispatch(claimed, claimed.contactEmail, kind, {
-    shopPageUrl: new URL("/shop/" + claimed.slug, env.FRONTEND_URL).href,
-  }).catch(() => {
+  const { shop, recipient, rendered, shopPageUrl } = claimed;
+  const outcome = await (
+    rendered
+      ? deliverOperatorMail(shop, recipient, kind, rendered)
+      : dispatch(shop, shop.contactEmail, kind, { shopPageUrl })
+  ).catch(() => {
     reportFailure(id, "operator." + kind);
     return "unknown" as const;
   });

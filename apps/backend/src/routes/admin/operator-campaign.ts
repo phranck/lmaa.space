@@ -9,6 +9,10 @@ import { CACHE_NONE } from "../../lib/cache-control.js";
 import { extractRecipientAddress } from "../../lib/email-address.js";
 import { HttpError, ok } from "../../lib/http.js";
 import { requireAdmin, type AuthVariables } from "../../middleware/auth.js";
+import {
+  campaignTemplates,
+  saveCampaignTemplate,
+} from "../../services/operator-campaign-template.js";
 import { campaign, inviteOperator, reconcileInvitation } from "../../services/operator-mail.js";
 import { operatorError, operatorId } from "../operator.js";
 
@@ -83,9 +87,15 @@ function mode(c: Context) {
     : null;
 }
 
+const selection = z
+  .object({
+    templateId: z.number().int().positive().max(2147483647),
+    revision: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
 const action = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("invite") }).strict(),
-  z.object({ action: z.literal("retry"), at: z.string().datetime() }).strict(),
+  selection.extend({ action: z.literal("invite") }),
+  selection.extend({ action: z.literal("retry"), at: z.string().datetime() }),
   z
     .object({
       action: z.literal("reconcile"),
@@ -115,17 +125,34 @@ operatorCampaignRoutes.get("/", async (c) => {
   return ok(c, await campaign());
 });
 
-// Each request advances exactly one reviewed shop. Closing or pausing the
-// dashboard leaves no background worker that could drain another batch.
-operatorCampaignRoutes.post("/:id", async (c) => {
-  const currentMode = mode(c);
+operatorCampaignRoutes.get("/templates", async (c) => {
+  if (!mode(c)) throw new HttpError(403, "Kampagne gesperrt.", "CAMPAIGN_DISABLED");
+  return ok(c, await campaignTemplates());
+});
+
+function requireWrite(c: Context, expected: "live" | "preview" | null) {
   if (
-    currentMode !== "live" ||
-    c.req.query("mode") !== currentMode ||
+    !expected ||
+    c.req.query("mode") !== expected ||
     !c.req.header("origin") ||
     !/^application\/json(?:;|$)/i.test(c.req.header("content-type") ?? "")
   )
     throw new HttpError(403, "Kampagne gesperrt.", "CAMPAIGN_DISABLED");
+}
+
+operatorCampaignRoutes.put("/templates", async (c) => {
+  requireWrite(c, mode(c));
+  const input = selection.safeParse(await c.req.json().catch(() => null));
+  if (!input.success)
+    throw new HttpError(400, "Ungültige Vorlagenauswahl.", "CAMPAIGN_TEMPLATE_INVALID");
+  await saveCampaignTemplate(input.data);
+  return ok(c, { saved: String(input.data.templateId) });
+});
+
+// Each request advances exactly one reviewed shop. Closing or pausing the
+// dashboard leaves no background worker that could drain another batch.
+operatorCampaignRoutes.post("/:id", async (c) => {
+  requireWrite(c, mode(c) === "live" ? "live" : null);
   const id = operatorId(c);
   const input = action.safeParse(await c.req.json().catch(() => null));
   if (!input.success) throw new HttpError(400, "Ungültige Kampagnenaktion.", "CAMPAIGN_ACTION");
@@ -140,6 +167,7 @@ operatorCampaignRoutes.post("/:id", async (c) => {
     return ok(c, { state: "reconciled" });
   }
   const state = await inviteOperator(id, "invitation", body.action === "retry", {
+    template: body,
     at: body.action === "retry" ? new Date(body.at) : null,
   });
   return ok(c, { state: state ?? "skipped" });

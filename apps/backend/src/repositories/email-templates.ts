@@ -1,7 +1,12 @@
-import { eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, notExists, or } from "drizzle-orm";
 
 import { db } from "../db/client.js";
-import { type EmailTemplate, type EmailTemplateInsert, emailTemplates } from "../db/schema.js";
+import {
+  type EmailTemplate,
+  type EmailTemplateInsert,
+  emailTemplates,
+  operatorTemplateBindings,
+} from "../db/schema.js";
 
 /**
  * Returns all email templates ordered by name.
@@ -59,17 +64,47 @@ export async function insertEmailTemplate(data: EmailTemplateInsert): Promise<Em
   return created;
 }
 
-/**
- * Updates an email template by ID and returns the updated row, or `null` if not found.
- */
+export async function boundEmailTemplateIds() {
+  const rows = await db
+    .select({ id: operatorTemplateBindings.templateId })
+    .from(operatorTemplateBindings);
+  return new Set(rows.map((row) => row.id));
+}
+
+function bindingsFor(id: number) {
+  return db
+    .select({ purpose: operatorTemplateBindings.purpose })
+    .from(operatorTemplateBindings)
+    .where(eq(operatorTemplateBindings.templateId, id))
+    .limit(1);
+}
+
+export async function isBoundEmailTemplate(id: number) {
+  return (await bindingsFor(id)).length > 0;
+}
+
+// Check the binding in the write itself. Editorial changes remain available.
 export async function updateEmailTemplate(
   id: number,
   data: Partial<EmailTemplateInsert>,
+  mode: "edit" | "import" = "edit",
 ): Promise<EmailTemplate | null> {
   const [updated] = await db
     .update(emailTemplates)
     .set({ ...data, updatedAt: new Date() })
-    .where(eq(emailTemplates.id, id))
+    .where(
+      and(
+        eq(emailTemplates.id, id),
+        mode === "import"
+          ? notExists(bindingsFor(id))
+          : data.isSystemTemplate === undefined
+            ? undefined
+            : or(
+                eq(emailTemplates.isSystemTemplate, data.isSystemTemplate),
+                notExists(bindingsFor(id)),
+              ),
+      ),
+    )
     .returning();
   return updated ?? null;
 }
@@ -78,6 +113,9 @@ export async function updateEmailTemplate(
  * Deletes an email template by ID. Returns `true` if a row was deleted.
  */
 export async function deleteEmailTemplate(id: number): Promise<boolean> {
-  const result = await db.delete(emailTemplates).where(eq(emailTemplates.id, id)).returning();
+  const result = await db
+    .delete(emailTemplates)
+    .where(and(eq(emailTemplates.id, id), notExists(bindingsFor(id))))
+    .returning();
   return result.length > 0;
 }
