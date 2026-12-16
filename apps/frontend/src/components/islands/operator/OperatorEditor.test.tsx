@@ -198,7 +198,7 @@ it("prefills all editable fields and restores the original image on removal", as
   await screen.findByText(/Änderungen sind veröffentlicht/);
 });
 it("chooses a country by keyboard, retains the rest of the address and saves just its code", async () => {
-  const headquarters = { ...shop.headquarters!, countryCode: "JP" };
+  const headquarters = { ...shop.headquarters!, countryCode: "FI" };
   const mock = setup(success(shop), categories(), success({ ...shop, headquarters }));
   const trigger = await screen.findByRole("combobox", { name: "Land" });
   trigger.focus();
@@ -216,21 +216,21 @@ it("chooses a country by keyboard, retains the rest of the address and saves jus
       row.classList.contains("!transition-none"),
     ),
   ).toBe(true);
-  expect(list.querySelectorAll('[role="option"]').length).toBeGreaterThanOrEqual(249);
+  expect(list.querySelectorAll('[role="option"]')).toHaveLength(49);
   expect(within(list).getByText("Deutschland").parentElement?.textContent).toContain(
     "🇩🇪DEDeutschland",
   );
-  expect(within(list).getByText("Japan").parentElement?.textContent).toContain("🇯🇵JPJapan");
+  expect(within(list).queryByText("Japan")).toBeNull();
   key("ArrowDown");
   key("Escape");
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(document.activeElement).toBe(trigger);
   expect(trigger.textContent).toContain("ATÖsterreich");
   fireEvent.click(trigger);
-  key("j");
-  key("p");
+  key("f");
+  key("i");
   key("Enter");
-  expect(trigger.textContent).toContain("🇯🇵JPJapan");
+  expect(trigger.textContent).toContain("🇫🇮FIFinnland");
   expect(document.activeElement).toBe(trigger);
   await click("Änderungen speichern");
   await screen.findByText(/Änderungen sind veröffentlicht/);
@@ -247,8 +247,8 @@ it("starts without a country for missing headquarters and allows resetting a sel
   expect(
     screen.getByText("Keine Auswahl").closest('[role="option"]')?.getAttribute("aria-selected"),
   ).toBe("true");
-  fireEvent.click(within(screen.getByRole("listbox")).getByText("Vereinigte Staaten"));
-  expect(trigger.textContent).toContain("🇺🇸USVereinigte Staaten");
+  fireEvent.click(within(screen.getByRole("listbox")).getByText("Vereinigtes Königreich"));
+  expect(trigger.textContent).toContain("🇬🇧GBVereinigtes Königreich");
   fireEvent.click(trigger);
   fireEvent.click(screen.getByText("Keine Auswahl"));
   expect(trigger.textContent).toBe("Land wählen");
@@ -259,11 +259,11 @@ it("starts without a country for missing headquarters and allows resetting a sel
 });
 it("wraps long country names and dismisses keyboard navigation on Tab without applying it", async () => {
   setup(
-    success({ ...shop, headquarters: { ...shop.headquarters, countryCode: "GS" } }),
+    success({ ...shop, headquarters: { ...shop.headquarters, countryCode: "GB" } }),
     categories(),
   );
   const trigger = await screen.findByRole("combobox", { name: "Land" });
-  const name = new Intl.DisplayNames("de", { type: "region" }).of("GS")!;
+  const name = new Intl.DisplayNames("de", { type: "region" }).of("GB")!;
   expect(
     within(trigger).getByText(name).parentElement?.classList.contains("whitespace-normal"),
   ).toBe(true);

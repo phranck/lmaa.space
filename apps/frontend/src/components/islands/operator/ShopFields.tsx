@@ -31,7 +31,7 @@ const fieldLabel = labelClass + " operator-label";
 const fieldLayout = "grid min-w-0 grid-cols-1";
 const fieldPair = "grid grid-cols-1 gap-4 @[21rem]:grid-cols-2";
 const regions = createDefaultRegionOptions();
-const countries = createDefaultCountryCodeOptions("de", "world");
+const countries = createDefaultCountryCodeOptions("de");
 const messages = {
   selectAll: "Alle auswählen",
   clearAllAriaLabel: "Alle entfernen",

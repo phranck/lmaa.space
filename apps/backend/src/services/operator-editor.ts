@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { shopBodySchema, regionArraySchema, paymentMethodsSchema } from "@lmaa/contracts";
 import {
+  EUROPEAN_COUNTRY_CODES,
   SHOP_DESCRIPTION_ERROR,
   shopDescriptionTokens,
   socialMediaLinksSchema,
@@ -66,7 +67,6 @@ const text = (length: number) =>
     .max(length)
     .refine((v) => !v.includes("\0"));
 const required = (length: number) => text(length).refine(Boolean);
-const countries = new Intl.DisplayNames("de", { type: "region", fallback: "none" });
 const address = z
   .object({
     street: required(200).refine((s) => /\d/.test(s)),
@@ -79,8 +79,7 @@ const address = z
       .string()
       .trim()
       .toUpperCase()
-      .regex(/^[A-Z]{2}$/)
-      .refine((v) => /^[A-Z]{2}$/.test(v) && v !== "ZZ" && !!countries.of(v)),
+      .regex(/^[A-Z]{2}$/),
   })
   .strict();
 const unique = <T>(values: T[]) => Array.from(new Set(values));
@@ -323,6 +322,13 @@ export async function saveOperatorEditor(
   const { revision, contactEmail, logo, headquarters, categoryIds, brandsOrProducts, ...fields } =
     parsed.data;
   checkRevision(revision, current.revision);
+  // An existing country outside the list may remain when the street changes.
+  if (
+    headquarters &&
+    headquarters.countryCode !== current.headquarters?.countryCode &&
+    !EUROPEAN_COUNTRY_CODES.includes(headquarters.countryCode)
+  )
+    throw new HttpError(422, "Bitte wähle ein Land aus der Liste.", "OPERATOR_INVALID");
   if (fields.description !== undefined) {
     if (!shopDescriptionTokens(fields.description, descriptionMarkdown))
       throw new HttpError(422, SHOP_DESCRIPTION_ERROR, "OPERATOR_DESCRIPTION");

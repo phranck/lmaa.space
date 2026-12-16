@@ -108,7 +108,7 @@ const mock = drizzle(async (q, p) => {
   else if (q.includes('from "shop_geo_')) return { rows: [[1]] };
   else if (q.startsWith('insert into "shop_headquarters"')) {
     addressWrite(q, p.slice(4, 8));
-    state.hq = [[1, "Weg 5", "1010", 48, 16, "AT", "Wien", "Wien"]];
+    state.hq = [[1, ...p.slice(4, 8), p[1], "Wien", "Wien"]];
   } else if (q.startsWith("select pg_advisory") || q.includes('from "submissions"'))
     return { rows: [] };
   else if (q.includes('from "shops"')) return { rows: [["https://www.taken.test/path"]] };
@@ -304,6 +304,51 @@ it("rejects a stale concurrent writer", async () => {
   expect(state.history).toHaveLength(1);
 });
 const app = new Hono().route("/api/v1/operator", operatorEditorRoutes);
+it.each([
+  [null, "US"],
+  ["AT", "JP"],
+  ["US", "CA"],
+  ["DE", "EU"],
+  [null, "ZZ"],
+] as const)(
+  "rejects an unsupported country change from %s to %s before geocoding",
+  async (previous, countryCode) => {
+    if (previous) state.hq = [[1, "Weg 5", "1010", 48, 16, previous, "Wien", "Wien"]];
+    const before = structuredClone(state);
+    const response = await app.request("/api/v1/operator/1", {
+      method: "POST",
+      headers: { cookie: "operator_session_1=" + session, origin: "http://localhost:3000" },
+      body: JSON.stringify({
+        revision: (await read()).revision,
+        headquarters: { ...address, countryCode },
+      }),
+    });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      error: { code: "OPERATOR_INVALID", errorId: expect.any(String) },
+    });
+    expect(geocode).not.toHaveBeenCalled();
+    expect(buckets.has("operator:editor:geo:shop:1")).toBe(false);
+    expect(state).toEqual(before);
+  },
+);
+it.each(["US", "ZZ"])(
+  "preserves a stored country %s when editing the street and allows switching to a listed country",
+  async (countryCode) => {
+    state.hq = [[1, "Weg 4", "1010", 48, 16, countryCode, "Wien", "Wien"]];
+    const saved = await save((await read()).revision, {
+      headquarters: { ...address, countryCode },
+    });
+    expect(geocode).toHaveBeenCalledWith("Weg 5, 1010, Wien, Wien", countryCode);
+    expect(saved.headquarters).toEqual({ ...address, countryCode });
+    const changed = await save(saved.revision, {
+      headquarters: { ...address, countryCode: "tr" },
+      region: ["EU", "WORLD"],
+    });
+    expect(changed.headquarters?.countryCode).toBe("TR");
+    expect(changed.region).toEqual(["EU", "WORLD"]);
+  },
+);
 it("requires a scoped session, checks origin and never caches editor data", async () => {
   const path = "/api/v1/operator/1";
   expect((await app.request(path)).status).toBe(401);

@@ -19,6 +19,10 @@ export interface CountryCodeSelectProps {
 
 const CLEAR = "__clear__";
 
+function focusSearch(input: HTMLInputElement | null) {
+  input?.focus({ preventScroll: true });
+}
+
 function CountryLabel({ country }: { country: CountryCodeOption }) {
   return (
     <span className="flex min-w-0 items-center gap-2 whitespace-normal text-[var(--ds-text)]">
@@ -45,41 +49,63 @@ export function CountryCodeSelect({
   const full = variant === "full";
   const [active, setActive] = useState<string | null>(null);
   const open = active !== null;
-  const search = useRef({ text: "", time: 0 });
+  const [query, setQuery] = useState<string | null>(null);
+  const touchTrigger = useRef(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listboxId = useId();
   const labelId = useId();
-  const optionValues = options.map((option) => option.code);
-  if (clearLabel) optionValues.unshift(CLEAR);
+  const filter = query?.trim().toUpperCase();
+  const visible = filter
+    ? options.filter(
+        ({ code, name }) => code.includes(filter) || name.toUpperCase().includes(filter),
+      )
+    : options;
+  const optionValues = visible.map((option) => option.code);
+  if (clearLabel && !filter) optionValues.unshift(CLEAR);
 
   const selectedOption = options.find((option) => option.code === value.toUpperCase());
   const selected = selectedOption?.code ?? (clearLabel && !value ? CLEAR : undefined);
+  const current = active || (filter && optionValues.includes(filter) ? filter : optionValues[0]);
+  const descendant =
+    open && current ? listboxId + "-option-" + optionValues.indexOf(current) : undefined;
   function optionClass(code: string) {
     if (!full) return undefined;
     return code === selected ? "!transition-none !bg-[var(--ds-accent-tint)]" : "!transition-none";
   }
   function setOpen(next: boolean) {
-    search.current = { text: "", time: 0 };
+    if (full && next) buttonRef.current?.focus({ preventScroll: true });
+    setQuery(next && full && touchTrigger.current ? "" : null);
+    touchTrigger.current = false;
     setActive(next ? (selected ?? optionValues[0]) : null);
   }
 
   function handleKey(event: KeyboardEvent<HTMLButtonElement>) {
+    touchTrigger.current = false;
     if (event.key === "Tab") return setOpen(false);
     if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       setOpen(true);
       return;
     }
-    if (!full || event.ctrlKey || event.metaKey || event.altKey || !/^\p{L}$/u.test(event.key))
+    if (
+      !full ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.nativeEvent.isComposing ||
+      !/^.$/u.test(event.key) ||
+      (!open && event.key === " ")
+    )
       return;
     event.preventDefault();
-    const prefix = event.timeStamp - search.current.time < 700 ? search.current.text : "";
-    const text = prefix + event.key.toUpperCase();
-    search.current = { text, time: event.timeStamp };
-    const match =
-      options.find((option) => option.code === text) ??
-      options.find((option) => option.name.toUpperCase().startsWith(text));
-    if (match) setActive(match.code);
+    search((query ?? "") + event.key);
+  }
+
+  function search(text: string) {
+    setQuery(text);
+    // Keep the menu open even when there are no matches. Derive the
+    // highlighted code from the new filter until the user navigates.
+    setActive("");
   }
 
   return (
@@ -89,9 +115,7 @@ export function CountryCodeSelect({
       </span>
       <ControlTrigger
         aria-labelledby={labelId}
-        activeDescendant={
-          active ? listboxId + "-option-" + optionValues.indexOf(active) : undefined
-        }
+        activeDescendant={descendant}
         className={
           full
             ? "!flex !min-h-[var(--ds-control-h-field-large)] !transition-none hover:border-[var(--ds-border-hover)]"
@@ -100,6 +124,12 @@ export function CountryCodeSelect({
         multiline={full}
         controls={listboxId}
         invalid={Boolean(error)}
+        onPointerDown={(event) => {
+          touchTrigger.current = event.pointerType === "touch";
+        }}
+        onPointerCancel={() => {
+          touchTrigger.current = false;
+        }}
         onClick={() => setOpen(!open)}
         onKeyDown={handleKey}
         open={open}
@@ -130,7 +160,40 @@ export function CountryCodeSelect({
         labelledBy={labelId}
         matchTriggerWidth={full}
         fitViewport={full}
-        activeValue={active ?? undefined}
+        activeValue={open ? current : undefined}
+        searchField={
+          !full
+            ? undefined
+            : query !== null && (
+                <div className="shrink-0 p-2">
+                  <input
+                    ref={query ? focusSearch : undefined}
+                    role="combobox"
+                    aria-expanded="true"
+                    aria-controls={listboxId}
+                    aria-activedescendant={descendant}
+                    aria-autocomplete="list"
+                    aria-label="Land suchen"
+                    placeholder="Land suchen"
+                    autoComplete="off"
+                    className="w-full rounded-control border border-[var(--ds-border)] bg-[var(--ds-form-control-bg,var(--ds-input-bg))] px-2.5 py-1.5 text-sm text-[var(--ds-text)] focus:outline-none focus:ring-2 focus:ring-[var(--ds-focus-ring)]"
+                    value={query}
+                    onChange={(event) => search(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Tab") {
+                        buttonRef.current?.focus({ preventScroll: true });
+                        setOpen(false);
+                      }
+                    }}
+                  />
+                  {!visible.length && (
+                    <p role="status" className="pt-2 text-sm">
+                      Kein Land gefunden.
+                    </p>
+                  )}
+                </div>
+              )
+        }
         onActiveValueChange={setActive}
         onOpenChange={setOpen}
         onSelect={(code) => onChange(code === CLEAR ? "" : code)}
@@ -140,13 +203,13 @@ export function CountryCodeSelect({
         style={full ? undefined : { width: "min(360px, calc(100vw - 24px))" }}
         triggerRef={buttonRef}
       >
-        {clearLabel && (
+        {clearLabel && !filter && (
           <ListboxOption className={optionClass(CLEAR)} value={CLEAR}>
             {clearLabel}
           </ListboxOption>
         )}
         {open &&
-          options.map((option) => {
+          visible.map((option) => {
             const { code, flag, name } = option;
             const checked = code === selected;
             return (
