@@ -3,7 +3,7 @@ import { FileIcon, VideoCameraIcon } from "@phosphor-icons/react";
 import type { MediaAsset } from "@lmaa/shared";
 import { FormHelpText } from "@lmaa/ui/form-primitives";
 
-import { resolveDashboardMediaUrl } from "@/features/system/media/dashboard-media-url.ts";
+import { resolveDashboardMediaPreviewUrl } from "@/features/system/media/dashboard-media-url.ts";
 import { HlsAssetVisual } from "@/features/system/media/HlsAssetVisual.tsx";
 import {
   getMediaTypeLabel,
@@ -55,7 +55,7 @@ export function MediaAssetPreview({
     return (
       <div className={frameClassName}>
         <img
-          src={resolveDashboardMediaUrl(asset.url)}
+          src={resolveDashboardMediaPreviewUrl(asset.url)}
           alt={fallbackAlt}
           loading={variant === "detail" ? undefined : "lazy"}
           className={visualClassName}
@@ -69,7 +69,7 @@ export function MediaAssetPreview({
       <div className={cx(frameClassName, "bg-[#080a14]")}>
         {asset.posterUrl ? (
           <img
-            src={resolveDashboardMediaUrl(asset.posterUrl)}
+            src={resolveDashboardMediaPreviewUrl(asset.posterUrl)}
             alt={fallbackAlt}
             loading={variant === "detail" ? undefined : "lazy"}
             className={visualClassName}
@@ -86,7 +86,7 @@ export function MediaAssetPreview({
       <div className="aspect-video overflow-hidden rounded-xl bg-[#080a14]">
         {/* oxlint-disable-next-line react-doctor/media-has-caption -- Uploaded dashboard videos do not have managed caption tracks yet. */}
         <video
-          src={resolveDashboardMediaUrl(asset.url)}
+          src={resolveDashboardMediaPreviewUrl(asset.url)}
           aria-label={fallbackAlt}
           controls
           preload="metadata"
@@ -101,7 +101,7 @@ export function MediaAssetPreview({
     return (
       <div className={frameClassName}>
         <video
-          src={resolveDashboardMediaUrl(asset.url)}
+          src={resolveDashboardMediaPreviewUrl(asset.url)}
           className={visualClassName}
           muted
           playsInline

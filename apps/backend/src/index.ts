@@ -13,6 +13,7 @@ import { MEDIA_UPLOAD_MAX_BYTES, MEDIA_UPLOAD_MAX_LABEL } from "@lmaa/shared";
 
 import { env } from "./config/env.js";
 import { client, db } from "./db/client.js";
+import { assertDatabaseReady, DatabaseReadinessError } from "./db/readiness.js";
 import { runMigrations } from "./db/run-migrations.js";
 import { serveApiReference, serveOpenApiJson } from "./docs/openapi.js";
 import { CACHE_NONE } from "./lib/cache-control.js";
@@ -21,13 +22,19 @@ import { logger } from "./lib/logger.js";
 import { requireInternalCaller } from "./middleware/internal-caller.js";
 import { startRateLimitCleanupJob } from "./middleware/rate-limit.js";
 import { requestId } from "./middleware/request-id.js";
+import { shopLogoPath } from "./repositories/shop-image.js";
 import { adminRoutes } from "./routes/admin/routes.js";
 import { faviconRoutes } from "./routes/favicon.js";
+import { operatorContactRoutes } from "./routes/operator-contact.js";
+import { operatorEditorRoutes } from "./routes/operator-editor.js";
+import { operatorRoutes } from "./routes/operator.js";
 import { payeeRoutes } from "./routes/payee.js";
 import { publicRoutes } from "./routes/public.js";
 import { redirectUrlRoutes } from "./routes/redirect-urls.js";
+import { shopLogoRoutes } from "./routes/shop-logo.js";
 import { sitemapRoutes } from "./routes/sitemap.js";
 import { startBankWorker } from "./services/bank-ingestion.js";
+import { registerOperatorTemplates } from "./services/operator-mail.js";
 import { startPendingSponsorshipExpiry } from "./services/pending-sponsorships.js";
 import { startReviewWorker } from "./services/review/worker.js";
 import { startSessionCleanupJob } from "./services/sessions.js";
@@ -123,6 +130,10 @@ internalRoutes.route("/", redirectUrlRoutes);
 internalRoutes.route("/", payeeRoutes);
 internalRoutes.route("/", faviconRoutes);
 app.route("/internal", internalRoutes);
+app.route("/api/v1/operator", operatorContactRoutes);
+app.route("/api/v1/operator", operatorEditorRoutes);
+app.route("/api/v1/operator", operatorRoutes);
+app.route(shopLogoPath, shopLogoRoutes);
 app.route("/api/v1", publicRoutes);
 app.route("/api/v1/admin", adminRoutes);
 
@@ -175,88 +186,34 @@ async function isUpstreamReachable(url: string): Promise<boolean> {
   }
 }
 
-/**
- * Tables whose absence would break request-time SELECTs. Every Drizzle table
- * in the schema must be listed here; add new tables when migrations add them.
- */
-const EXPECTED_TABLES = [
-  "admin_users",
-  "app_settings",
-  "categories",
-  "content_pages",
-  "dead_link_reports",
-  "email_templates",
-  "footer_config",
-  "form_configs",
-  "form_submissions",
-  "media_assets",
-  "media_folders",
-  "nav_items",
-  "rate_limit_entries",
-  "review_events",
-  "review_jobs",
-  "review_spend",
-  "sessions",
-  "shop_categories",
-  "shop_concern_reports",
-  "shop_geo_cities",
-  "shop_geo_countries",
-  "shop_geo_regions",
-  "shop_headquarters",
-  "shop_likes",
-  "shop_reminders",
-  "shops",
-  "social_media_accounts",
-  "social_media_post_templates",
-  "submission_categories",
-  "submission_headquarters",
-  "submissions",
-];
-
-/**
- * Confirms the database is reachable and every hot-path table exists.
- * Catches the partially-migrated state where a deploy ships code that queries
- * tables a failed migration never created.
- *
- * @returns `{ ok: true }` when ready, else `{ ok: false, missingTables }`.
- */
-async function checkDbReadiness(): Promise<{ ok: true } | { ok: false; missingTables: string[] }> {
-  try {
-    await db.execute(sql`SELECT 1`);
-    const rows = await db.execute(
-      sql`SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()`,
-    );
-    const existing = new Set(
-      (rows as unknown as { table_name: string }[]).map((r) => r.table_name),
-    );
-    const missing = EXPECTED_TABLES.filter((t) => !existing.has(t));
-    if (missing.length > 0) return { ok: false, missingTables: missing };
-    return { ok: true };
-  } catch (err) {
-    // The readiness response carries no detail, so the cause has to reach the
-    // log or it is lost entirely.
-    logger.error({ err }, "database readiness check failed");
-    return { ok: false, missingTables: ["(query failed)"] };
-  }
-}
-
 app.get("/health/backend", async (c) => {
   return c.json({ status: "ok" });
 });
 
 app.get("/health/db", async (c) => {
-  const result = await checkDbReadiness();
-  if (result.ok) return c.json({ status: "ok" });
-
-  // A monitor only needs to know whether the service is ready. Which
-  // tables are missing is diagnostic detail and goes to the log, where it is
-  // tied to the request id, rather than to an unauthenticated caller.
-  logger.error(
-    { requestId: c.get("requestId"), missingTables: result.missingTables },
-    "database not ready",
-  );
-  c.status(503);
-  return c.json({ status: "not_ready" });
+  try {
+    await assertDatabaseReady(client);
+    return c.json({ status: "ok" });
+  } catch (cause) {
+    const errorId = crypto.randomUUID();
+    const code = "DATABASE_NOT_READY";
+    logger.error(
+      {
+        requestId: c.get("requestId"),
+        errorId,
+        code,
+        operation: "database.readiness",
+        status: 503,
+        outcome: "not_ready",
+        cause: cause instanceof DatabaseReadinessError ? cause.message : "Database check failed",
+      },
+      "database not ready",
+    );
+    return c.json(
+      { status: "not_ready", error: { code, errorId, message: "Database not ready" } },
+      503,
+    );
+  }
 });
 
 app.get("/health/website", async (c) => {
@@ -303,17 +260,31 @@ async function startServer() {
     await runMigrations();
   }
 
-  const timers = [
-    startSessionCleanupJob(),
-    startRateLimitCleanupJob(),
-    startReminderScheduler(),
-    startReviewWorker(),
-    startPendingSponsorshipExpiry(),
-    startBankWorker(),
-  ];
+  await registerOperatorTemplates();
+
+  // Keep the shared staging copy isolated even when mail delivery is disabled.
+  const database = URL.parse(env.DATABASE_URL);
+  const localStaging =
+    env.NODE_ENV === "development" &&
+    (process.env.LOCAL_STAGING === "true" ||
+      (database?.hostname === "macserver.fritz.box" && database.pathname === "/lmaa"));
+  const timers = localStaging
+    ? []
+    : [
+        startSessionCleanupJob(),
+        startRateLimitCleanupJob(),
+        startReminderScheduler(),
+        startReviewWorker(),
+        startPendingSponsorshipExpiry(),
+        startBankWorker(),
+      ];
 
   const port = env.PORT;
-  const server = serve({ fetch: app.fetch, port });
+  const server = serve({
+    fetch: app.fetch,
+    port,
+    hostname: localStaging ? "127.0.0.1" : undefined,
+  });
   logger.info({ port }, "backend running");
 
   let shuttingDown = false;

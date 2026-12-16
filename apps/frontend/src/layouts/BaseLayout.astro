@@ -22,6 +22,7 @@ interface Props {
   canonicalUrl?: string;
   ogImage?: string;
   noindex?: boolean;
+  analytics?: boolean;
   jsonLd?: Record<string, unknown>;
   /**
    * Display cuts the page's first screen sets beyond the ones every page
@@ -36,6 +37,7 @@ const {
   canonicalUrl,
   ogImage,
   noindex = false,
+  analytics = true,
   jsonLd,
   fontPreloads = [],
 } = Astro.props;
@@ -160,7 +162,7 @@ if (!ogImage && litAdventCandles > 0) {
         A script that is there counts page views whether or not any event
         fires, so development would show up in the figures, and every local
         page load would fetch it from the analytics host for nothing. */}
-    {import.meta.env.PROD && (
+    {analytics && import.meta.env.PROD && (
       <script
         is:inline
         async

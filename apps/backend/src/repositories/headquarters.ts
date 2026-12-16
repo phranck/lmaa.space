@@ -169,12 +169,9 @@ export async function upsertShopHeadquarters(
     return;
   }
 
-  const [{ regionId, cityId }] = await Promise.all([
-    resolveReferences(tx, normalized),
-    tx.delete(shopHeadquarters).where(eq(shopHeadquarters.shopId, shopId)),
-  ]);
-  await tx.insert(shopHeadquarters).values({
-    shopId,
+  const { regionId, cityId } = await resolveReferences(tx, normalized);
+  // Retain editorial notes and the original creation timestamp on address changes.
+  const address = {
     countryCode: normalized.countryCode,
     regionId,
     cityId,
@@ -185,7 +182,11 @@ export async function upsertShopHeadquarters(
     addressSource: normalized.addressSource,
     geoSource: normalized.geoSource,
     updatedAt: new Date(),
-  });
+  };
+  await tx
+    .insert(shopHeadquarters)
+    .values({ shopId, ...address })
+    .onConflictDoUpdate({ target: shopHeadquarters.shopId, set: address });
 }
 
 export async function upsertSubmissionHeadquarters(
@@ -260,6 +261,7 @@ async function loadHeadquartersMap(
   table: HeadquartersTable,
   ids: number[],
   idColumn: "shopId" | "submissionId",
+  reader: Pick<DbLike, "select"> = db,
 ) {
   if (ids.length === 0) {
     return new Map<number, ShopHeadquarters>();
@@ -267,7 +269,7 @@ async function loadHeadquartersMap(
 
   const tableIdColumn =
     idColumn === "shopId" ? shopHeadquarters.shopId : submissionHeadquarters.submissionId;
-  const rows = await db
+  const rows = await reader
     .select({
       entityId: tableIdColumn,
       street: table.street,
@@ -299,8 +301,8 @@ async function loadHeadquartersMap(
   );
 }
 
-export function loadShopHeadquartersMap(shopIds: number[]) {
-  return loadHeadquartersMap(shopHeadquarters, shopIds, "shopId");
+export function loadShopHeadquartersMap(shopIds: number[], reader?: Pick<DbLike, "select">) {
+  return loadHeadquartersMap(shopHeadquarters, shopIds, "shopId", reader);
 }
 
 export function loadSubmissionHeadquartersMap(submissionIds: number[]) {

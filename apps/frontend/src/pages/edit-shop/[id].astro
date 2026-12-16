@@ -1,0 +1,22 @@
+---
+import OperatorEditor from "@/components/islands/operator/OperatorEditor";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+export const prerender = false;
+const raw = Astro.params.id ?? "";
+const id = /^[1-9]\d{0,9}$/.test(raw) && Number(raw) <= 2147483647 ? Number(raw) : null;
+if (!id) Astro.response.status = 404;
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow");
+Astro.response.headers.set("Referrer-Policy", "same-origin");
+---
+
+<BaseLayout title="Shop bearbeiten" noindex analytics={false}>
+  <div class="max-w-3xl has-[.operator-cards]:max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <h1 class="font-serif text-2xl sm:text-3xl font-semibold text-[var(--ds-text)] mb-8">
+      Shop bearbeiten
+    </h1>
+    {id ? <OperatorEditor client:load id={id} /> : <p>Ungültiger Shop-Link.</p>}
+    <noscript>Zum Bearbeiten benötigst du JavaScript.</noscript>
+  </div>
+</BaseLayout>

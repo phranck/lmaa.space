@@ -743,6 +743,20 @@
       "when": 1794963048122,
       "tag": "0105_retired_sponsorship_references",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797441407443,
+      "tag": "0106_shop_operators",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797441807287,
+      "tag": "0107_operator_constraints",
+      "breakpoints": true
     }
   ]
 }

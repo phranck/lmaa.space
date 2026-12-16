@@ -34,6 +34,8 @@ const postgresMocks = vi.hoisted(() => {
 vi.mock("postgres", () => ({ default: postgresMocks.factory }));
 vi.mock("drizzle-orm/postgres-js", () => ({ drizzle: vi.fn(() => ({})) }));
 vi.mock("drizzle-orm/postgres-js/migrator", () => ({ migrate: migratorMocks.migrate }));
+const ready = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("./readiness.js", () => ({ assertDatabaseReady: ready }));
 vi.mock("./migration-safety.js", () => safetyMocks);
 vi.mock("./migrations/metadata.js", () => ({
   getMigratorDatabaseUrl: vi.fn(() => "postgres://test:test@localhost:5432/test"),
@@ -79,6 +81,14 @@ describe("runMigrations", () => {
     await expect(runMigrations()).rejects.toThrow(/relation already exists/);
 
     expect(callLog.some((entry) => entry.includes("pg_advisory_unlock"))).toBe(true);
+    expect(postgresMocks.sql.end).toHaveBeenCalled();
+  });
+
+  it("checks ownership and runtime readiness before reporting success", async () => {
+    ready.mockRejectedValueOnce(new Error("Missing CRUD"));
+    await expect(runMigrations()).rejects.toThrow("Missing CRUD");
+    expect(safetyMocks.assertMigrationTableOwnership).toHaveBeenCalledAfter(migratorMocks.migrate);
+    expect(ready).toHaveBeenCalledAfter(safetyMocks.assertMigrationTableOwnership);
     expect(postgresMocks.sql.end).toHaveBeenCalled();
   });
 

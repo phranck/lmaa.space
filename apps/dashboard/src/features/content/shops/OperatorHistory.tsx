@@ -1,0 +1,148 @@
+import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { createPortal } from "react-dom";
+
+import { formatDateTime } from "@lmaa/shared";
+
+import { DashboardButton } from "@/components/ui/DashboardButton.tsx";
+import { OverlayCard } from "@/components/ui/OverlayCard.tsx";
+import { useI18n } from "@/context/I18nContext.tsx";
+import { api } from "@/lib/api.ts";
+
+import { operatorPath } from "./hooks/useShopOperator.ts";
+
+type Save = {
+  id: number;
+  createdAt: string;
+  changes: Record<string, { before: unknown; after: unknown }>;
+};
+type Props = { id: number; categories: { id: number; name: string }[] };
+const labels: Record<string, string> = {
+  name: "Shopname",
+  url: "Webadresse",
+  contactEmail: "Kontaktadresse",
+  categories: "Kategorien",
+  categoryIds: "Kategorien",
+  headquarters: "Firmensitz",
+  region: "Liefergebiete",
+  shipping: "Versandhinweis",
+  paymentMethods: "Zahlungsarten",
+  socialMedia: "Soziale Medien",
+  description: "Beschreibung",
+  brandsOrProducts: "Marken und Produkte",
+  logo: "Logo",
+  street: "Straße",
+  postalCode: "PLZ",
+  city: "Ort",
+  state: "Bundesland",
+  countryCode: "Land",
+};
+function display(field: string, value: unknown, categories: Props["categories"]): string {
+  if (value == null || value === "") return "–";
+  if (Array.isArray(value))
+    return value.map((item) => display(field, item, categories)).join(", ") || "–";
+  if (field === "categories" || field === "categoryIds") {
+    if (typeof value === "object" && "name" in value) return String(value.name);
+    return (
+      categories.find((item) => item.id === Number(value))?.name ?? "Kategorie " + Number(value)
+    );
+  }
+  if (typeof value === "object")
+    return (
+      Object.entries(value)
+        .filter(([, v]) => v != null)
+        .map(([key, v]) => (labels[key] ?? key) + " · " + display(key, v, categories))
+        .join("\n") || "–"
+    );
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+export function OperatorHistory({ id, categories }: Props) {
+  const { locale } = useI18n();
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const history = useQuery({
+    queryKey: ["operator-history", id],
+    queryFn: () => api.get<Save[]>(operatorPath(id) + "/history"),
+    enabled: !!trigger,
+    retry: false,
+    staleTime: 0,
+  });
+  function close() {
+    setTrigger(null);
+    trigger?.focus();
+  }
+  const title = "Änderungen durch Shopbetreiber";
+  return (
+    <>
+      <DashboardButton
+        leadingIcon={<ClockCounterClockwiseIcon className="size-3.5" weight="duotone" />}
+        onClick={(event) => setTrigger(event.currentTarget)}
+      >
+        Historie
+      </DashboardButton>
+      {trigger &&
+        createPortal(
+          <OverlayCard
+            open
+            onClose={close}
+            aria-label={title}
+            style={{ maxHeight: "90vh" }}
+            size={{ storageKey: "shops:operator-history", defaultWidth: 740, defaultHeight: 520 }}
+          >
+            <OverlayCard.Header>
+              <h2 className="text-base font-semibold">{title}</h2>
+            </OverlayCard.Header>
+            <OverlayCard.Body className="space-y-5 text-sm">
+              {history.isFetching ? (
+                <p role="status">Historie wird geladen …</p>
+              ) : history.isError ? (
+                <p role="alert">Historie konnte nicht geladen werden.</p>
+              ) : !history.data?.length ? (
+                <p>Noch keine Änderungen durch Shopbetreiber.</p>
+              ) : (
+                history.data.map((save) => (
+                  <section key={save.id}>
+                    <h3 className="font-semibold">
+                      <time dateTime={save.createdAt}>
+                        {formatDateTime(save.createdAt, locale)}
+                      </time>
+                    </h3>
+                    {Object.entries(save.changes).map(([field, { before, after }]) => (
+                      <div key={field} className="mt-2 border-t border-[var(--ds-border)] pt-2">
+                        <strong>{labels[field] ?? field}</strong>
+                        {field === "logo" ? (
+                          <p>
+                            {after
+                              ? before
+                                ? "Logo ersetzt"
+                                : "Logo hinzugefügt"
+                              : "Logo entfernt"}
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-3 whitespace-pre-wrap break-words">
+                            <p>
+                              <span className="block text-[var(--ds-text-muted)]">Vorher</span>
+                              {display(field, before, categories)}
+                            </p>
+                            <p>
+                              <span className="block text-[var(--ds-text-muted)]">Nachher</span>
+                              {display(field, after, categories)}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </section>
+                ))
+              )}
+            </OverlayCard.Body>
+            <OverlayCard.Footer className="flex justify-end">
+              <DashboardButton onClick={close}>Schließen</DashboardButton>
+            </OverlayCard.Footer>
+          </OverlayCard>,
+          document.body,
+        )}
+    </>
+  );
+}

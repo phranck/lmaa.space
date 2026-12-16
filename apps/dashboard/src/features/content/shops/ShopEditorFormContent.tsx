@@ -13,6 +13,7 @@ const JsonEditor = lazy(() =>
 );
 
 import type { ShopEditorController } from "./hooks/useShopEditorController.ts";
+import { OperatorSection } from "./OperatorSection.tsx";
 import type { ShopCheckJsonPayload } from "./shop-editor-types.ts";
 import { applyShopCheckJsonToForm, sanitizeJsonControlChars } from "./shop-editor-utils.ts";
 import { ShopPreviewImageSection } from "./ShopPreviewImageSection.tsx";
@@ -106,27 +107,49 @@ export function ShopEditorFormContent({
     }
   }
 
+  const profile = controller.operator.enabled ? controller.operator.profile : null;
   const previewAside = !isNew ? (
-    <ShopPreviewImageSection
-      displayImage={displayImage}
-      isLoading={isLoadingShop}
-      isRefetchPending={isRefetchPending}
-      isSavingImage={isSavingImage}
-      name={controller.name}
-      ogImageInput={ogImageInput}
-      onApplyImage={handleApplyImage}
-      onChangeOgImageInput={handleOgImageInputChange}
-      onRefreshImage={handleRefreshImage}
-      openImageLabel={openImageLabel}
-      placeholder={placeholder}
-      previewImageLabel={previewImageLabel}
-      reloadImageLabel={reloadImageLabel}
-      setImageLabel={setImageLabel}
-      logoBackgroundColor={logoBackgroundColor}
-      onChangeLogoBackground={onChangeLogoBackground}
-      logoBackgroundLabel={shopsMessages.editCard.logoBackground.label}
-      logoBackgroundResetLabel={shopsMessages.editCard.logoBackground.reset}
-    />
+    <div className="space-y-3">
+      <ShopPreviewImageSection
+        key={controller.activeShop?.id}
+        operator={
+          profile && controller.activeShop
+            ? {
+                id: controller.activeShop.id,
+                logo: profile.data?.logo ?? null,
+                originalImage: profile.data?.originalImage ?? null,
+                loading: profile.isPending,
+                failed: profile.isError,
+              }
+            : undefined
+        }
+        displayImage={displayImage}
+        isLoading={isLoadingShop}
+        isRefetchPending={isRefetchPending}
+        isSavingImage={isSavingImage}
+        name={controller.name}
+        ogImageInput={ogImageInput}
+        onApplyImage={handleApplyImage}
+        onChangeOgImageInput={handleOgImageInputChange}
+        onRefreshImage={handleRefreshImage}
+        openImageLabel={openImageLabel}
+        placeholder={placeholder}
+        previewImageLabel={previewImageLabel}
+        reloadImageLabel={reloadImageLabel}
+        setImageLabel={setImageLabel}
+        logoBackgroundColor={logoBackgroundColor}
+        onChangeLogoBackground={onChangeLogoBackground}
+        logoBackgroundLabel={shopsMessages.editCard.logoBackground.label}
+        logoBackgroundResetLabel={shopsMessages.editCard.logoBackground.reset}
+      />
+      {controller.operator.enabled && controller.activeShop && (
+        <OperatorSection
+          key={controller.activeShop.id}
+          id={controller.activeShop.id}
+          name={controller.activeShop.name}
+        />
+      )}
+    </div>
   ) : undefined;
 
   return (

@@ -1,0 +1,314 @@
+import { DatabaseSync } from "node:sqlite";
+
+import { getTableColumns, getTableName } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pg-proxy";
+import { Hono } from "hono";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { db } from "../db/client.js";
+import { shops, shopSlugs, operatorProfiles, operatorMail, emailTemplates } from "../db/schema.js";
+import { adminOperatorRoutes } from "../routes/admin/operator.js";
+
+const { config, provider, staging, allowed } = vi.hoisted(() => ({
+  config: {
+    NODE_ENV: "production",
+    DASHBOARD_URL: "https://admin.example.invalid",
+    FRONTEND_URL: "https://example.invalid",
+    IP_HASH_SALT: "fixture",
+  },
+  provider: vi.fn(),
+  staging: vi.fn(),
+  allowed: vi.fn(),
+}));
+vi.mock("../config/env.js", () => ({ env: config }));
+vi.mock("../db/client.js", () => ({ db: {} }));
+vi.mock("../services/email.js", () => ({
+  sendMail: provider,
+  sendStagingCode: staging,
+  stagingCodeAllowed: allowed,
+}));
+vi.mock("../services/operator-logo.js", () => ({ compactLogo: vi.fn() }));
+vi.mock("../lib/logger.js", () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
+vi.mock("../repositories/app-settings.js", () => ({ getSetting: async () => "8" }));
+
+const app = new Hono<{ Variables: { role: string; adminId: number } }>()
+  .use("*", async (c, next) => {
+    c.set("role", c.req.header("role") ?? "");
+    c.set("adminId", 1);
+    await next();
+  })
+  .route("/", adminOperatorRoutes);
+function call(body?: unknown, id = 1, role = "admin", origin = config.DASHBOARD_URL) {
+  return app.request("/shops/" + id + "/operator/notify", {
+    method: body ? "POST" : "GET",
+    headers: { role, origin, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+let fixture: DatabaseSync;
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv("OPERATOR_EMAIL_ENABLED", "true");
+  vi.stubEnv("OPERATOR_CAMPAIGN_ENABLED", "false");
+  vi.stubEnv("LOCAL_STAGING", "false");
+  config.NODE_ENV = "production";
+  fixture = new DatabaseSync(":memory:");
+  for (const table of [shops, shopSlugs, operatorProfiles, operatorMail, emailTemplates]) {
+    const cols = Object.values(getTableColumns(table)).map(
+      (c) =>
+        '"' +
+        c.name +
+        '"' +
+        (table === operatorMail && c.name === "id" ? " integer primary key" : ""),
+    );
+    fixture.exec("create table " + getTableName(table) + " (" + cols.join(",") + ")");
+  }
+  fixture.exec(`create unique index profile_id on operator_profiles(shop_id);
+  insert into shops(id,name,contact_email,visibility,is_active) values
+  (1,'One','one@example.invalid','public',1),(2,'Two','two@example.invalid','public',1);
+  insert into shop_slugs(shop_id,slug) values(1,'one'),(2,'two');
+  insert into operator_profiles(shop_id,invitation_sent,invitation_state) values(1,0,'pending'),(2,0,'pending');
+  insert into email_templates(id,name,subject,body_text,is_system_template) values
+  (7,'Plain','Custom','[Edit]({{editorUrl}})',0),
+  (8,'System','Hello {{shopName}}','[Edit]({{editorUrl}})',1),
+  (9,'Code','{{code}}','No link',1);`);
+  const proxy = drizzle(async (query, params) => {
+    const sql = query
+      .replace(/ for (update|share)$/, "")
+      .replace(/\$\d+/g, "?")
+      .replace(/\bdefault\b/g, "NULL");
+    const rows = fixture
+      .prepare(sql)
+      .all(...params.map((v) => (typeof v === "boolean" ? Number(v) : v)));
+    return {
+      rows: rows.map((row) =>
+        Object.entries(row).map(([k, v]) =>
+          k === "is_system_template"
+            ? Boolean(v)
+            : typeof v === "string" && k.endsWith("_at")
+              ? v.replace(/Z$/, "")
+              : v,
+        ),
+      ),
+    };
+  });
+  // Serialize transactions like the shop lock, releasing before provider I/O.
+  let tail = Promise.resolve();
+  Object.assign(db, {
+    select: proxy.select.bind(proxy),
+    update: proxy.update.bind(proxy),
+    transaction: (run: (tx: typeof proxy) => Promise<unknown>) => {
+      const result = tail.then(() => run(proxy));
+      tail = result.then(
+        () => {},
+        () => {},
+      );
+      return result;
+    },
+  });
+});
+afterEach(() => {
+  fixture.close();
+  vi.unstubAllEnvs();
+});
+async function preview(id = 1) {
+  const res = await call(undefined, id);
+  expect(res.status).toBe(200);
+  return (await res.json()).data;
+}
+async function body() {
+  const data = await preview();
+  expect(data).toMatchObject({ name: "One", recipient: "one@example.invalid", saved: "8" });
+  return {
+    templateId: 8,
+    confirmation: data.templates.find((t: { id: number }) => t.id === 8).confirmation,
+  };
+}
+function flags() {
+  return fixture
+    .prepare("select invitation_sent from operator_profiles order by shop_id")
+    .all()
+    .map((row) => row.invitation_sent);
+}
+it("requires admin or owner, one shop, an exact confirmation and dashboard origin", async () => {
+  const input = await body();
+  for (const data of [undefined, input]) {
+    expect((await call(data, 1, "")).status).toBe(401);
+    expect((await call(data, 1, "moderator")).status).toBe(403);
+  }
+  expect((await call(input, 1, "admin", "https://other.invalid")).status).toBe(403);
+  expect((await call(input, 2)).status).toBe(409);
+  for (const extra of [{ recipient: "two@example.invalid" }, { ids: [1, 2] }, { name: "Draft" }])
+    expect((await call({ ...input, ...extra })).status).toBe(400);
+  const invalid = (await preview()).templates.find((t: { id: number }) => t.id === 9);
+  expect(invalid.confirmation).toBeNull();
+  expect(invalid.issues).toHaveLength(2);
+  expect((await call({ ...input, templateId: 9 })).status).toBe(409);
+  expect(provider).not.toHaveBeenCalled();
+  provider.mockResolvedValue(true);
+  expect((await call(input, 1, "owner")).status).toBe(200);
+  expect(provider).toHaveBeenCalledExactlyOnceWith(
+    "one@example.invalid",
+    "Hello One",
+    expect.stringContaining("/edit-shop/1"),
+    expect.anything(),
+  );
+  expect(flags()).toEqual([1, 0]);
+});
+it.each([
+  "contact_email='bad'",
+  "contact_email=null",
+  "contact_email='new@example.invalid'",
+  "visibility='paused'",
+  "is_active=0",
+  "template",
+])("rejects stale %s", async (change) => {
+  const input = await body();
+  fixture.exec(
+    change === "template"
+      ? "update email_templates set subject='Changed' where id=8"
+      : "update shops set " + change + " where id=1",
+  );
+  expect((await call(input)).status).toBe(409);
+  expect(provider).not.toHaveBeenCalled();
+  expect(flags()).toEqual([0, 0]);
+});
+it("reserves once and requires fresh confirmation even after a failed repeat", async () => {
+  provider.mockResolvedValueOnce(true).mockResolvedValue(false);
+  const input = await body();
+  const responses = await Promise.all([call(input), call(input)]);
+  expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 409]);
+  expect((await call(input)).status).toBe(409);
+  expect(await preview()).toMatchObject({ repeat: true, state: "accepted" });
+  const repeat = await body();
+  expect((await call(repeat)).status).toBe(200);
+  expect((await call(repeat)).status).toBe(409);
+  expect(await preview()).toMatchObject({ repeat: true, state: "failed" });
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(flags()).toEqual([1, 0]);
+});
+it.each(["unknown", "failed"])("persists %s and blocks uncertain attempts", async (state) => {
+  provider.mockImplementation((_to, _subject, _html, options) => {
+    if (state === "unknown") options.onUnknown();
+    return false;
+  });
+  const input = await body();
+  expect(await (await call(input)).json()).toMatchObject({
+    data: { state, errorId: expect.any(String) },
+  });
+  expect((await call(input)).status).toBe(409);
+  expect((await preview()).state).toBe(state);
+  expect(flags()).toEqual([0, 0]);
+  if (state === "unknown") expect((await call(await body())).status).toBe(409);
+  expect(provider).toHaveBeenCalledOnce();
+});
+it("allows only the designated staging test and leaves batch state untouched", async () => {
+  config.NODE_ENV = "development";
+  allowed.mockImplementation(
+    (shop) => shop.id === 1 && shop.contactEmail === "one@example.invalid",
+  );
+  staging.mockResolvedValue(true);
+  expect((await preview(2)).mode).toBe("preview");
+  const input = await body();
+  expect((await call(input, 2)).status).toBe(403);
+  expect((await call(input)).status).toBe(200);
+  expect((await call(input)).status).toBe(409);
+  expect(await preview()).toMatchObject({ mode: "staging", state: "accepted" });
+  expect(staging).toHaveBeenCalledOnce();
+  expect(provider).not.toHaveBeenCalled();
+  expect(flags()).toEqual([0, 0]);
+});
+
+it.each(["notification-repeat", "notification-test"])(
+  "shows orphaned %s as unknown and refuses replay",
+  async (kind) => {
+    if (kind === "notification-test") {
+      config.NODE_ENV = "development";
+      allowed.mockReturnValue(true);
+    } else
+      fixture.exec(
+        "update operator_profiles set invitation_state='accepted', invitation_sent=1 where shop_id=1",
+      );
+    fixture
+      .prepare("insert into operator_mail(shop_id,kind,outcome,created_at) values(1,?,'sending',?)")
+      .run(kind, new Date(Date.now() - 11 * 60_000).toISOString());
+    expect((await preview()).state).toBe("unknown");
+    expect((await call(await body())).status).toBe(409);
+    expect(provider).not.toHaveBeenCalled();
+    expect(staging).not.toHaveBeenCalled();
+  },
+);
+it.each(["notification-repeat", "notification-test"])(
+  "reconciles only the reviewed %s once without sending",
+  async (kind) => {
+    if (kind === "notification-test") {
+      config.NODE_ENV = "development";
+      allowed.mockReturnValue(true);
+    } else
+      fixture.exec(
+        "update operator_profiles set invitation_state='accepted', invitation_sent=1 where shop_id=1",
+      );
+    const before = flags();
+    const insert = fixture.prepare(
+      "insert into operator_mail(shop_id,kind,outcome,created_at) values(1,?,?,?)",
+    );
+    insert.run(kind, "sending", new Date().toISOString());
+    expect((await preview()).reconcile).toBeNull();
+    insert.run(kind, "sending", new Date(Date.now() - 11 * 60_000).toISOString());
+    const decision = { action: "reconcile", ...(await preview()).reconcile, confirmed: "failed" };
+    expect((await call({ ...decision, mailId: 1 })).status).toBe(409);
+    expect((await call({ ...decision, at: new Date().toISOString() })).status).toBe(409);
+    expect((await call(decision, 2)).status).toBe(409);
+    expect((await call(decision)).status).toBe(200);
+    expect((await call(decision)).status).toBe(409);
+    expect((await preview()).state).toBe("failed");
+    insert.run(kind, "unknown", new Date().toISOString());
+    expect(
+      (await call({ ...decision, ...(await preview()).reconcile, confirmed: "accepted" })).status,
+    ).toBe(200);
+    expect((await preview()).state).toBe("accepted");
+    expect(flags()).toEqual(before);
+    expect(provider).not.toHaveBeenCalled();
+    expect(staging).not.toHaveBeenCalled();
+  },
+);
+it("reconciles an uncertain first send with the campaign disabled", async () => {
+  provider.mockImplementation((_to, _subject, _html, options) => {
+    options.onUnknown();
+    return false;
+  });
+  expect((await call(await body())).status).toBe(200);
+  const input = { action: "reconcile", ...(await preview()).reconcile, confirmed: "accepted" };
+  expect(input.mailId).toBeNull();
+  expect((await call(input)).status).toBe(200);
+  expect((await call(input)).status).toBe(409);
+  expect(flags()).toEqual([1, 0]);
+  expect(provider).toHaveBeenCalledOnce();
+});
+it.each(["unknown", "accepted"])(
+  "isolates the first staging test from imported %s batch state",
+  async (state) => {
+    config.NODE_ENV = "development";
+    allowed.mockReturnValue(true);
+    staging.mockResolvedValue(true);
+    fixture
+      .prepare(
+        "update operator_profiles set invitation_state=?,invitation_sent=?,attempted_at=? where shop_id=1",
+      )
+      .run(state, Number(state === "accepted"), "2026-01-01T10:00:00Z");
+    const profiles = fixture.prepare("select * from operator_profiles order by shop_id");
+    const before = profiles.all();
+    expect(await preview()).toMatchObject({
+      mode: "staging",
+      state: "pending",
+      repeat: false,
+      at: null,
+      reconcile: null,
+    });
+    expect((await call(await body())).status).toBe(200);
+    expect(staging).toHaveBeenCalledOnce();
+    expect(provider).not.toHaveBeenCalled();
+    expect(await preview()).toMatchObject({ mode: "staging", state: "accepted", repeat: true });
+    expect(profiles.all()).toEqual(before);
+  },
+);

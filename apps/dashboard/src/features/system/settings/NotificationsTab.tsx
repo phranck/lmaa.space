@@ -6,13 +6,15 @@ import { DashboardSection } from "@lmaa/ui/dashboard-section";
 import { ToggleSwitch } from "@lmaa/ui/toggle-switch";
 
 import { SaveActionButton } from "@/components/ui/DashboardActionButton.tsx";
-import { DashboardCombobox } from "@/components/ui/DashboardControls.tsx";
 import { useI18n } from "@/context/I18nContext.tsx";
 import { useEmailTemplates } from "@/features/templates/hooks/useEmailTemplates.ts";
 
-import { useSaveSystemSetting, useSystemSettings } from "./hooks/useSystemSettings.ts";
-
-const rowLabelClass = "text-sm font-medium text-[var(--ds-text)]";
+import {
+  useOperatorApprovalTemplates,
+  useSaveSystemSetting,
+  useSystemSettings,
+} from "./hooks/useSystemSettings.ts";
+import { TemplateSelector, TemplateIssues, approvalLabels } from "./TemplateSelector.tsx";
 
 interface NotificationDraftState {
   baselineEnabled: boolean;
@@ -38,7 +40,7 @@ export const NotificationsTab = memo(function NotificationsTab() {
   const common = messages.common;
   const t = messages.system.settings.newShopSubmission;
 
-  const { data: settings } = useSystemSettings();
+  const { data: settings, isError: settingsError } = useSystemSettings();
   const { data: templates, isLoading: templatesLoading } = useEmailTemplates();
   const saveSetting = useSaveSystemSetting();
 
@@ -109,8 +111,9 @@ export const NotificationsTab = memo(function NotificationsTab() {
     }));
   }, []);
 
+  const approvalId = settings?.[SETTINGS_KEYS.OPERATOR_APPROVAL_TEMPLATE_ID] ?? "";
   return (
-    <div className="max-w-xl">
+    <div className="max-w-xl space-y-6">
       <DashboardSection>
         <DashboardSection.Header
           icon={<BellIcon weight="duotone" className="size-4" />}
@@ -125,28 +128,23 @@ export const NotificationsTab = memo(function NotificationsTab() {
           }
         />
         <DashboardSection.Body>
-          <div className="flex items-center justify-between gap-4">
-            <label htmlFor="shop-submission-template" className={rowLabelClass}>
-              {t.templateLabel}
-            </label>
-            <DashboardCombobox
-              id="shop-submission-template"
-              value={templateId}
-              onValueChange={handleTemplateChange}
-              disabled={templatesLoading || saving}
-              className="w-72"
-              options={[
-                {
-                  value: "",
-                  label: templatesLoading ? t.templateLoading : t.templatePlaceholder,
-                },
-                ...(templates?.map((template) => ({
-                  value: String(template.id),
-                  label: template.name,
-                })) ?? []),
-              ]}
-            />
-          </div>
+          <TemplateSelector
+            label={t.templateLabel}
+            id="shop-submission-template"
+            value={templateId || "none"}
+            onValueChange={(id) => handleTemplateChange(id === "none" ? "" : id)}
+            disabled={templatesLoading || saving}
+            options={[
+              {
+                value: "none",
+                label: templatesLoading ? t.templateLoading : t.templatePlaceholder,
+              },
+              ...(templates?.map((template) => ({
+                value: String(template.id),
+                label: template.name,
+              })) ?? []),
+            ]}
+          />
           {saveError ? (
             <p className="mt-3 text-xs text-[var(--ds-danger-text)]">{saveError}</p>
           ) : null}
@@ -163,6 +161,129 @@ export const NotificationsTab = memo(function NotificationsTab() {
           />
         </DashboardSection.Footer>
       </DashboardSection>
+      <OperatorApprovalSetting
+        key={approvalId}
+        saved={approvalId}
+        settingsLoading={!settings}
+        settingsError={settingsError}
+      />
     </div>
   );
 });
+
+function OperatorApprovalSetting({
+  saved: savedId,
+  settingsLoading,
+  settingsError,
+}: {
+  saved: string;
+  settingsLoading: boolean;
+  settingsError: boolean;
+}) {
+  const { locale, messages } = useI18n();
+  const { common } = messages;
+  const labels = approvalLabels[locale];
+  const t = messages.system.settings.newShopSubmission;
+  const save = useSaveSystemSetting();
+  const [draft, setDraft] = useState<string | null>(null);
+  const { data: templates = [], isLoading, isError } = useOperatorApprovalTemplates();
+  const loading = settingsLoading || isLoading;
+  const loadError = settingsError || isError;
+  const standard = templates.find((template) => template.isDefault);
+  const saved = standard && savedId === String(standard.id) ? "" : savedId;
+  const choices = [
+    {
+      value: "default",
+      label:
+        loading && !loadError
+          ? t.templateLoading
+          : standard
+            ? labels.standard + " · " + standard.name
+            : labels.standard,
+    },
+    ...templates
+      .filter((template) => !template.isDefault)
+      .map(({ id, name, issues }) => ({
+        value: String(id),
+        label: issues.length ? labels.incompatible + " · " + name : name,
+      })),
+  ];
+  const byId = (id: string) =>
+    templates.find((template) => !template.isDefault && String(template.id) === id);
+  const stored = byId(saved);
+  const unavailable = !!saved && (!stored || stored.issues.length > 0);
+  const candidate = draft ?? saved;
+  const inspected = byId(candidate);
+  const selected = inspected ? candidate : "default";
+  const disabled = loading || loadError || save.isPending;
+  const canSave =
+    !disabled &&
+    draft !== null &&
+    draft !== saved &&
+    (draft === "" || inspected?.issues.length === 0);
+  const showIssues = !!inspected?.issues.length && !loading && !loadError;
+  return (
+    <DashboardSection>
+      <DashboardSection.Header
+        icon={<BellIcon weight="duotone" className="size-4" />}
+        title={labels.title}
+        subtitle={labels.subtitle}
+      />
+      <DashboardSection.Body>
+        <TemplateSelector
+          label={t.templateLabel}
+          id="operator-approval-template"
+          value={selected}
+          onValueChange={(id) => {
+            save.reset();
+            setDraft(id === "default" ? "" : id);
+          }}
+          disabled={disabled}
+          describedBy="operator-approval-status operator-approval-hint"
+          options={choices}
+        />
+        <div
+          id="operator-approval-status"
+          role="status"
+          aria-atomic="true"
+          className="text-sm [overflow-wrap:anywhere]"
+        >
+          {unavailable && !loading && !loadError && (
+            <p className="mt-3 text-[var(--ds-text-muted)]">{labels.unavailable}</p>
+          )}
+          {showIssues && inspected && <TemplateIssues inspected={inspected} labels={labels} />}
+        </div>
+        {loadError || save.isError ? (
+          <p role="alert" className="mt-3 text-xs text-[var(--ds-danger-text)]">
+            {loadError ? common.unknownError : labels.failure}
+          </p>
+        ) : null}
+      </DashboardSection.Body>
+      <DashboardSection.Footer className="flex flex-wrap items-center justify-between gap-3">
+        <span
+          id="operator-approval-hint"
+          className="min-w-0 flex-1 text-xs text-[var(--ds-text-muted)] [overflow-wrap:anywhere]"
+        >
+          {labels.hint}{" "}
+          <a
+            href="/email-templates/new"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline"
+          >
+            {labels.create}
+          </a>
+        </span>
+        <SaveActionButton
+          onClick={() =>
+            canSave &&
+            save.mutate({ key: SETTINGS_KEYS.OPERATOR_APPROVAL_TEMPLATE_ID, value: draft })
+          }
+          disabled={!canSave}
+          busy={save.isPending}
+          label={save.isPending ? common.saving : common.save}
+        />
+      </DashboardSection.Footer>
+    </DashboardSection>
+  );
+}

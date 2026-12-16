@@ -32,6 +32,7 @@ import {
   useSetShopOgImage,
   useSetShopVisibility,
 } from "./useAdminShops.ts";
+import { useShopOperator } from "./useShopOperator.ts";
 
 export function useShopEditorController({
   shopId,
@@ -67,8 +68,10 @@ export function useShopEditorController({
       ? shopsMessages.editCard.titleNew
       : shopsMessages.editCard.titleEdit;
   const [form, setForm] = useReducer(formReducer, getInitialFormValue(initialData, shopData));
+  // Only submissions supply an editable initial image. Shop list images are projections.
+  const originalInput = isSubmissionMode ? initialOgImage : null;
   const [imageState, setImageState] = useState<ShopImageState>(() =>
-    getInitialImageState(initialData, initialOgImage, isSubmissionMode),
+    getInitialImageState(initialData, originalInput, isSubmissionMode),
   );
   const [showDeferredShopImage, setShowDeferredShopImage] = useState(
     () => initialShop === undefined,
@@ -89,14 +92,17 @@ export function useShopEditorController({
     if (dataRevision === undefined || seededRevisionRef.current === dataRevision) return;
     seededRevisionRef.current = dataRevision;
     setForm(getInitialFormValue(initialData, shopData));
-    setImageState(getInitialImageState(initialData, initialOgImage, isSubmissionMode));
-  }, [dataRevision, initialData, initialOgImage, isSubmissionMode, shopData]);
+    setImageState(getInitialImageState(initialData, originalInput, isSubmissionMode));
+  }, [dataRevision, initialData, originalInput, isSubmissionMode, shopData]);
 
+  // A background refetch must never advance the version of an open draft.
+  const draftVersion = useRef(initialShop?.updatedAt);
   const formInitializedRef = useRef(false);
   useEffect(() => {
     if (isNew || isSubmissionMode || hasImmediateFormData || shopData == null) return;
     if (formInitializedRef.current) return;
     formInitializedRef.current = true;
+    draftVersion.current = shopData.updatedAt;
     const baseForm = getInitialFormValue(initialData, shopData);
     if (shopData.reviewData && shopData.needsReview) {
       const withReview = applyShopCheckJsonToForm(
@@ -133,15 +139,25 @@ export function useShopEditorController({
     imageState.previewOverride === undefined
       ? (previewImageQuery.data?.ogImage ?? null)
       : imageState.previewOverride;
+  const operator = useShopOperator(typeof shopId === "number" ? shopId : null);
+  // The profile is authoritative even when the shop has no original image.
+  const projectedImage = activeShop?.ogImage ?? null;
+  const originalImage = operator.enabled
+    ? (operator.profile.data?.originalImage ?? null)
+    : projectedImage?.startsWith("data:") || projectedImage?.includes("/api/v1/shop-logos/")
+      ? null
+      : projectedImage;
   const ogImageInput =
     imageState.draftOgImageInput ??
-    (isSubmissionMode ? (previewImageQuery.data?.ogImage ?? "") : (activeShop?.ogImage ?? ""));
+    (isSubmissionMode ? (previewImageQuery.data?.ogImage ?? "") : (originalImage ?? ""));
   const displayImage = isSubmissionMode
     ? previewImage
     : imageState.draftOgImageInput !== null
       ? imageState.draftOgImageInput.trim() || null
       : showDeferredShopImage
-        ? (activeShop?.ogImage ?? null)
+        ? operator.enabled
+          ? (operator.profile.data?.logo ?? originalImage)
+          : (activeShop?.ogImage ?? null)
         : null;
   const isRefetchPending = isSubmissionMode
     ? previewImageQuery.isFetching
@@ -184,11 +200,13 @@ export function useShopEditorController({
 
       const saved = await shopMutation.mutateAsync({
         formData: form,
+        expectedUpdatedAt: draftVersion.current,
         needsReview: options?.needsReview,
       });
+      draftVersion.current = saved.updatedAt;
       const nextOgImage = ogImageInput.trim() || null;
-      const currentOgImage = activeShop?.ogImage?.trim() || null;
-      if (!isNew && nextOgImage !== currentOgImage) {
+      const currentOgImage = originalImage?.trim() || null;
+      if (!isNew && imageState.draftOgImageInput !== null && nextOgImage !== currentOgImage) {
         await setOgImageMutation.mutateAsync(nextOgImage);
       }
       if (options?.onSuccess) {
@@ -289,7 +307,7 @@ export function useShopEditorController({
       return;
     }
 
-    setOgImageMutation.mutate(nextOgImage);
+    if (imageState.draftOgImageInput !== null) setOgImageMutation.mutate(nextOgImage);
   }
 
   function handleChangeLogoBackground(value: string | null) {
@@ -298,6 +316,7 @@ export function useShopEditorController({
 
   return {
     activeShop,
+    operator,
     canReject,
     canSave,
     categories,
@@ -313,7 +332,7 @@ export function useShopEditorController({
     handleRefreshImage,
     handleReject,
     handleSave,
-    isError,
+    isError: isError && !saveErrorMessage,
     isLoadingShop,
     isNew,
     isPending,

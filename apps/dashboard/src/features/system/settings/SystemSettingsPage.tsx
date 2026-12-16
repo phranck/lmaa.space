@@ -21,11 +21,11 @@ export function SystemSettingsPage() {
   const [activeTab, setActiveTab] = useState("notifications");
 
   return (
-    <PageLayout>
+    <PageLayout className="min-w-0 w-full">
       <PageHeader title={t.title} />
 
       <DashboardTabs value={activeTab} onValueChange={setActiveTab}>
-        <DashboardTabList>
+        <DashboardTabList className="flex-wrap">
           <DashboardTabTrigger value="notifications">{t.notificationsTab}</DashboardTabTrigger>
           <DashboardTabTrigger value="domainAlerts">{t.domainAlertsTab}</DashboardTabTrigger>
           <DashboardTabTrigger value="review">{t.reviewTab}</DashboardTabTrigger>

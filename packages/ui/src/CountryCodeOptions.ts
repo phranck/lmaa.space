@@ -59,12 +59,32 @@ const EUROPEAN_COUNTRY_CODES = [
 
 export function createDefaultCountryCodeOptions(
   locale: "de" | "en" = "de",
+  scope: "europe" | "world" = "europe",
 ): ReadonlyArray<CountryCodeOption> {
-  return EUROPEAN_COUNTRY_CODES.map((code) => ({
-    code,
-    flag: countryFlag(code),
-    name: countryName(code, locale),
-  })).sort((left, right) => left.name.localeCompare(right.name, locale));
+  const codes = scope === "world" ? addressCountryCodes(locale) : EUROPEAN_COUNTRY_CODES;
+  return codes
+    .map((code) => ({
+      code,
+      flag: countryFlag(code),
+      name: countryName(code, locale),
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name, locale));
+}
+
+// Use the same region data as the operator API. Exclude aggregate regions,
+// pseudo-locales and obsolete aliases that would duplicate a current country.
+function addressCountryCodes(locale: "de" | "en"): string[] {
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const codes: string[] = [];
+  for (const first of letters) {
+    for (const second of letters) {
+      const code = first + second;
+      if (["EU", "EZ", "QO", "UN", "XA", "XB", "ZZ"].includes(code)) continue;
+      if (countryName(code, locale) !== code && new Intl.Locale("und-" + code).region === code)
+        codes.push(code);
+    }
+  }
+  return codes;
 }
 
 function countryFlag(countryCode: string): string {

@@ -6,13 +6,14 @@ import {
   previewImageSchema,
   shopBodySchema,
   shopDeleteBodySchema,
-  shopUpdateSchema,
+  adminShopUpdateSchema,
   shopcheckImportSchema,
   visibilityFilterSchema,
   visibilityUpdateSchema,
 } from "@lmaa/contracts";
 
-import { fail, ok } from "../../lib/http.js";
+import { fail, HttpError, ok } from "../../lib/http.js";
+import { logger } from "../../lib/logger.js";
 import { parseId } from "../../lib/validate.js";
 import { type AuthVariables, requireAdmin } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate-request.js";
@@ -37,7 +38,7 @@ import {
 /**
  * Admin shop management routes (CRUD, visibility, image helpers).
  */
-export const shopsRoutes = new Hono<{ Variables: AuthVariables }>();
+export const shopsRoutes = new Hono<{ Variables: AuthVariables & { requestId: string } }>();
 
 shopsRoutes.get("/shops", async (c) => {
   const visibilityFilter = c.req.query("visibility");
@@ -84,24 +85,34 @@ shopsRoutes.post("/shops", requireAdmin, validate("json", shopBodySchema), async
   return ok(c, result.shop, 201);
 });
 
-const updateShopHandler = validate("json", shopUpdateSchema);
+const updateShopHandler = validate("json", adminShopUpdateSchema);
 
-shopsRoutes.put("/shops/:id", requireAdmin, updateShopHandler, async (c) => {
+shopsRoutes.on(["PUT", "PATCH"], "/shops/:id", requireAdmin, updateShopHandler, async (c) => {
   const id = parseId(c.req.param("id"));
   if (!id) return fail(c, 400, "Invalid id");
   const body = c.req.valid("json");
-  const result = await updateManagedAdminShop(id, body);
-  if (!result.ok) return fail(c, 404, "Shop not found");
-  return ok(c, result.shop);
-});
-
-shopsRoutes.patch("/shops/:id", requireAdmin, updateShopHandler, async (c) => {
-  const id = parseId(c.req.param("id"));
-  if (!id) return fail(c, 400, "Invalid id");
-  const body = c.req.valid("json");
-  const result = await updateManagedAdminShop(id, body);
-  if (!result.ok) return fail(c, 404, "Shop not found");
-  return ok(c, result.shop);
+  try {
+    const result = await updateManagedAdminShop(id, body);
+    if (!result.ok) return fail(c, 404, "Shop not found");
+    return ok(c, result.shop);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.code !== "SHOP_STALE") throw error;
+    const errorId = crypto.randomUUID();
+    logger.info(
+      {
+        requestId: c.var.requestId,
+        errorId,
+        code: error.code,
+        status: 409,
+        operation: "admin.shop.update",
+        shopId: id,
+        outcome: "rejected",
+        cause: "Shop version changed",
+      },
+      "Stale shop update",
+    );
+    return c.json({ error: { code: error.code, message: error.message, errorId } }, 409);
+  }
 });
 
 shopsRoutes.delete(

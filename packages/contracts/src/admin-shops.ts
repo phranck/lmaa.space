@@ -81,6 +81,22 @@ export const shopUpdateSchema = z.object({
   needsReview: z.boolean().optional(),
 });
 
+/** The dashboard sends a full form. Operator edits use a separate revision. */
+export const adminShopUpdateSchema = shopUpdateSchema
+  .extend({
+    expectedUpdatedAt: z.string().datetime().optional(),
+    contactEmail: z.union([z.literal(""), z.string().email().max(200)]).optional(),
+  })
+  .refine(
+    (data) =>
+      data.expectedUpdatedAt !== undefined ||
+      (data.contactEmail === undefined && data.name === undefined),
+    {
+      path: ["expectedUpdatedAt"],
+      message: "A form version is required to update the contact or shop name.",
+    },
+  );
+
 const shopJsonSchema = z.object({
   name: z.string().optional(),
   url: z.string().optional(),

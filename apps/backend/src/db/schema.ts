@@ -1651,3 +1651,80 @@ export const bankAccountReads = pgTable(
  * Inferred select type for `bank_account_reads`.
  */
 export type BankAccountReadRow = typeof bankAccountReads.$inferSelect;
+
+const operatorShopId = () =>
+  integer("shop_id")
+    .notNull()
+    .references(() => shops.id, { onDelete: "cascade" });
+
+export const operatorAccess = pgTable(
+  "operator_access",
+  {
+    digest: text("digest").primaryKey(),
+    shopId: operatorShopId(),
+    kind: text("kind").$type<"code" | "session" | "contact">().notNull(),
+    binding: text("binding").notNull(),
+    nextEmail: text("next_email"),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (t) => [
+    index("operator_access_shop").on(t.shopId, t.kind),
+    index("operator_access_expiry").on(t.expiresAt),
+    check("operator_access_kind", sql`${t.kind} IN ('code', 'contact', 'session')`),
+    check(
+      "operator_access_verifiers",
+      sql`${t.digest} ~ '^[0-9a-f]{64}$' AND ${t.binding} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check("operator_access_contact", sql`(${t.kind} = 'contact') = (${t.nextEmail} IS NOT NULL)`),
+    check("operator_access_attempts", sql`${t.attempts} BETWEEN 0 AND 5`),
+  ],
+);
+
+export const operatorProfiles = pgTable(
+  "operator_profiles",
+  {
+    shopId: operatorShopId().primaryKey(),
+    logo: text("logo"),
+    invitationSent: boolean("invitation_sent").notNull().default(false),
+    invitationState: text("invitation_state")
+      .$type<"pending" | "sending" | "accepted" | "failed" | "unknown" | "preview">()
+      .notNull()
+      .default("pending"),
+    attemptedAt: timestamp("attempted_at"),
+  },
+  (t) => [
+    check(
+      "operator_invitation_state",
+      sql`${t.invitationState} IN ('pending', 'sending', 'accepted', 'failed', 'unknown', 'preview')`,
+    ),
+    check(
+      "operator_invitation_sent",
+      sql`${t.invitationSent} = (${t.invitationState} = 'accepted')`,
+    ),
+  ],
+);
+
+export const operatorMail = pgTable(
+  "operator_mail",
+  {
+    id: serial("id").primaryKey(),
+    shopId: operatorShopId(),
+    kind: text("kind").notNull(),
+    outcome: text("outcome").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("operator_mail_shop").on(t.shopId, t.createdAt)],
+);
+
+export type OperatorDiff = Record<string, { before: unknown; after: unknown }>;
+export const operatorHistory = pgTable(
+  "operator_history",
+  {
+    id: serial("id").primaryKey(),
+    shopId: operatorShopId(),
+    changes: jsonb("changes").$type<OperatorDiff>().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("operator_history_shop").on(t.shopId, t.id)],
+);

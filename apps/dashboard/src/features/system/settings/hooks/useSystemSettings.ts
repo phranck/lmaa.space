@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { SYSTEM_SETTINGS_KEYS } from "@lmaa/shared";
+import { type OperatorApprovalChoice, SYSTEM_SETTINGS_KEYS } from "@lmaa/shared";
 
 import { api } from "@/lib/api.ts";
 
@@ -49,5 +49,13 @@ export function useReviewModels() {
     queryKey: ["review-models"] as const,
     queryFn: () => api.get<ReviewModelOption[]>("/admin/review/models"),
     staleTime: 60 * 60 * 1000,
+  });
+}
+
+// Template mutations invalidate the email-templates prefix, including these choices.
+export function useOperatorApprovalTemplates() {
+  return useQuery({
+    queryKey: ["email-templates", "operator-approval"],
+    queryFn: () => api.get<OperatorApprovalChoice[]>("/admin/settings/operator-approval-templates"),
   });
 }

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const recordBackgroundError = vi.fn();
 
 interface EnvOverride {
+  NODE_ENV?: string;
+  DATABASE_URL?: string;
   SMTP2GO_API_KEY?: string;
 }
 
@@ -41,7 +43,47 @@ function stubFetch(response: { ok: boolean; status: number; json: unknown }) {
 
 describe("sendMail (SMTP2GO)", () => {
   beforeEach(() => vi.clearAllMocks());
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["true", "postgres://localhost/fixture"],
+    ["false", "postgres://macserver.fritz.box:5432/lmaa"],
+  ])(
+    "blocks ordinary mail even when code delivery is disabled (LOCAL_STAGING=%s)",
+    async (flag, database) => {
+      vi.stubEnv("LOCAL_STAGING", flag);
+      vi.stubEnv("OPERATOR_STAGING_CODE_ENABLED", "false");
+      const fetchMock = stubFetch({
+        ok: true,
+        status: 200,
+        json: { data: { succeeded: 1, failed: 0 } },
+      });
+      const { sendMail } = await loadEmailModule({
+        NODE_ENV: "development",
+        DATABASE_URL: database,
+      });
+      expect(await sendMail("user@example.com", "Hi", "body")).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("blocks all ordinary mail in the isolated staging process even with the general key", async () => {
+    vi.stubEnv("OPERATOR_STAGING_CODE_ENABLED", "true");
+    const fetchMock = stubFetch({
+      ok: true,
+      status: 200,
+      json: { data: { succeeded: 1, failed: 0 } },
+    });
+    const { sendMail } = await loadEmailModule({ NODE_ENV: "development" });
+    expect(await sendMail("user@example.com", "Hi", "body")).toBe(false);
+    expect(await sendMail("user@example.com", "Hi", "body", { errorSource: "operator-code" })).toBe(
+      false,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it("posts to the SMTP2GO EU endpoint with the expected payload and returns true", async () => {
     const fetchMock = stubFetch({

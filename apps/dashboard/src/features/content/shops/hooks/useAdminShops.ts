@@ -13,6 +13,8 @@ import type { ShopDeleteMode } from "@/features/content/shops/ShopDeleteReasonCa
 import { api } from "@/lib/api.ts";
 import { toHeadquartersPayload } from "@/lib/form-payload-builders.ts";
 
+import { profileKey } from "./useShopOperator.ts";
+
 /**
  * Re-exported form value type used by shop editor views.
  */
@@ -115,15 +117,18 @@ export function useSaveShop(editId: number | null) {
   return useMutation({
     mutationFn: ({
       formData,
+      expectedUpdatedAt,
       needsReview,
     }: {
       formData: ShopEditFormValue;
+      expectedUpdatedAt: string | undefined;
       needsReview?: boolean;
     }) =>
       editId
         ? api.patch<Shop>(`/admin/shops/${editId}`, {
             ...formData,
             headquarters: toHeadquartersPayload(formData),
+            expectedUpdatedAt,
             ...(needsReview !== undefined ? { needsReview } : {}),
           })
         : api.post<Shop>("/admin/shops", {
@@ -228,6 +233,7 @@ export function useSetShopOgImage(shopId: number) {
       qc.setQueryData<Shop | undefined>(["shop", shopId], (current) =>
         current ? { ...current, ogImage } : current,
       );
+      qc.invalidateQueries({ queryKey: profileKey(shopId) });
       qc.invalidateQueries({ queryKey: ["shop", shopId] });
       qc.invalidateQueries({ queryKey: ["shops-admin"] });
     },

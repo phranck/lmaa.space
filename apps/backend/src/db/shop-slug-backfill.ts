@@ -1,6 +1,11 @@
 import type { Sql } from "postgres";
 
-import { allocateShopSlug, issuedShopTokens } from "@lmaa/shared";
+import {
+  allocateShopSlug,
+  issuedShopTokens,
+  SHOP_SLUG_MAX_LENGTH,
+  SHOP_SLUG_PATTERN,
+} from "@lmaa/shared";
 
 /**
  * Assigns canonical slugs to every shop that does not have one yet.
@@ -64,8 +69,8 @@ export interface ShopSlugRepairResult {
 /**
  * Reconciles each shop's sole readable slug after migrations and backfill.
  *
- * The function is idempotent: after a successful pass, every shop owns the
- * slug the allocator chooses and no writes occur on the next pass.
+ * Operator renames keep the published path. Reconcile all other names and
+ * repair invalid paths even when an operator last changed the name.
  *
  * @param sql - Vetted migration connection held under the advisory lock.
  * @returns Number of canonical shop slugs changed.
@@ -85,6 +90,16 @@ export async function repairShopSlugs(sql: Sql): Promise<ShopSlugRepairResult> {
     `,
   ]);
 
+  // Read after locking the shops so a concurrent rename that just committed
+  // is visible here, including when a later edit changed only other fields.
+  const renames = await sql<Array<{ shopId: number; name: string }>>`
+    SELECT DISTINCT ON (shop_id) shop_id AS "shopId", changes->'name'->>'after' AS name
+      FROM operator_history
+     WHERE changes ? 'name'
+     ORDER BY shop_id, id DESC
+  `;
+  const operatorNames = new Map(renames.map((row) => [row.shopId, row.name]));
+
   const rowsByShopId = new Map<number, Array<(typeof rows)[number]>>();
   for (const row of rows) {
     const owned = rowsByShopId.get(row.shopId) ?? [];
@@ -98,12 +113,21 @@ export async function repairShopSlugs(sql: Sql): Promise<ShopSlugRepairResult> {
 
   for (const shop of shops) {
     const owned = rowsByShopId.get(shop.id) ?? [];
+    const current = owned[0];
+    if (
+      current &&
+      operatorNames.get(shop.id) === shop.name &&
+      current.slug.length <= SHOP_SLUG_MAX_LENGTH &&
+      SHOP_SLUG_PATTERN.test(current.slug) &&
+      !issuedTokens.has(current.slug)
+    )
+      continue;
+
     const blocked = new Set(unavailable);
     for (const row of owned) blocked.delete(row.slug);
     for (const token of issuedTokens) blocked.add(token);
 
     const desired = allocateShopSlug(shop.name, blocked);
-    const current = owned[0];
     if (current?.slug === desired) continue;
 
     repairs.push({ shopId: shop.id, desired });

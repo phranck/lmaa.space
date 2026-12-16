@@ -129,6 +129,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const value = fwd.get(name);
     if (value) headers.set(name, value);
   }
+  // The operator guard must see the actual browser origin, including its absence.
+  const origin = fwd.get("origin");
+  if (pathname.startsWith("/api/v1/operator/") && origin !== null) headers.set("origin", origin);
   forwardClientAddress(headers, context);
 
   const method = context.request.method;

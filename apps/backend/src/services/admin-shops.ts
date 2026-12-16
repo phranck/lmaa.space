@@ -2,6 +2,7 @@ import type { ShopMutableVisibility } from "@lmaa/shared";
 
 import { db } from "../db/client.js";
 import { categories } from "../db/schema.js";
+import { isEmailRecipient } from "../lib/email-address.js";
 import { failure, success } from "../lib/result.js";
 import { mapShopJsonToShopData } from "../lib/shopjson-mapper.js";
 import {
@@ -17,6 +18,7 @@ import {
   updateAdminShop,
   updateAdminShopDeleteReason,
 } from "../repositories/admin-shops.js";
+import { queueInvitation } from "./operator-mail.js";
 import {
   fetchShopPreviewImageFromHomepage,
   hydrateShopOgImageInBackground,
@@ -65,11 +67,28 @@ export async function createManagedAdminShop(data: CreateAdminShopData) {
 
   const shop = await createAdminShop(data);
 
+  if (shop.visibility === "public" && isEmailRecipient(shop.contactEmail)) queueInvitation(shop.id);
   hydrateShopOgImageInBackground(shop.url, async (imageUrl) => {
     await setAdminShopOgImage(shop.id, imageUrl);
   });
 
   return success({ shop: { ...shop, categories: [] } });
+}
+
+// Dashboard saves may submit an unchanged contact with unrelated edits.
+// Only a newly usable address should trigger onboarding outside the campaign.
+// The mail reservation rechecks visibility and recipient under a row lock.
+function inviteAfterContactAdded(
+  previous: { contactEmail?: string | null },
+  updated: { id: number; visibility: string; contactEmail: string | null },
+) {
+  if (
+    updated.visibility === "public" &&
+    !isEmailRecipient(previous.contactEmail) &&
+    isEmailRecipient(updated.contactEmail)
+  ) {
+    queueInvitation(updated.id);
+  }
 }
 
 /**
@@ -80,11 +99,13 @@ export async function createManagedAdminShop(data: CreateAdminShopData) {
  * @returns Updated shop payload or `null` when shop does not exist.
  */
 export async function updateManagedAdminShop(id: number, data: UpdateAdminShopData) {
+  const previous = isEmailRecipient(data.contactEmail) ? await getAdminShopById(id) : null;
   const shop = await updateAdminShop(id, data);
   if (!shop) {
     return failure("not_found");
   }
 
+  if (previous) inviteAfterContactAdded(previous, shop);
   return success({ shop: { ...shop, categories: [] } });
 }
 
@@ -135,11 +156,12 @@ export async function changeManagedAdminShopVisibility(
     rejectionLongText?: string | null;
   },
 ) {
-  const found = await setAdminShopVisibility(id, visibility, options);
-  if (!found) {
+  const previous = await setAdminShopVisibility(id, visibility, options);
+  if (!previous) {
     return failure("not_found");
   }
 
+  if (visibility === "public" && previous !== "public") queueInvitation(id);
   return success({ message: `Shop visibility set to ${visibility}` });
 }
 
@@ -235,5 +257,6 @@ export async function acceptShopReview(id: number) {
   });
   if (!updated) return failure("not_found" as const);
 
+  if (isEmailRecipient(mapped.contactEmail)) inviteAfterContactAdded(shop, updated);
   return success({ shop: { ...updated, categories: [] } });
 }

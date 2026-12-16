@@ -1,5 +1,5 @@
 import { env } from "../config/env.js";
-import { isEmailRecipient } from "../lib/email-address.js";
+import { extractRecipientAddress, isEmailRecipient } from "../lib/email-address.js";
 import { logger } from "../lib/logger.js";
 import { recordBackgroundError } from "./background-errors.js";
 
@@ -10,13 +10,63 @@ import { recordBackgroundError } from "./background-errors.js";
  */
 const SMTP2GO_ENDPOINT = "https://eu-api.smtp2go.com/v3/email/send";
 
-const apiKey = env.SMTP2GO_API_KEY ?? null;
+const database = env.NODE_ENV === "development" ? URL.parse(env.DATABASE_URL) : null;
+const stagingDatabase =
+  database?.hostname === "macserver.fritz.box" && database.pathname === "/lmaa";
+const isolated =
+  env.NODE_ENV === "development" &&
+  (process.env.LOCAL_STAGING === "true" ||
+    stagingDatabase ||
+    process.env.OPERATOR_STAGING_CODE_ENABLED === "true");
+const generalKey = isolated ? undefined : env.SMTP2GO_API_KEY;
 const FROM = env.EMAIL_FROM;
 
-logger.info(
-  { configured: apiKey !== null, from: FROM, ownerEmail: env.OWNER_EMAIL ?? "(not set)" },
-  "email service initialized",
-);
+logger.info({ configured: Boolean(generalKey) }, "email service initialized");
+
+type CodeShop = { id: number; contactEmail: string | null };
+const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function localHttpUrl(value: string) {
+  const url = URL.parse(value);
+  return !!url && ["http:", "https:"].includes(url.protocol) && loopback.has(url.hostname);
+}
+
+// An isolated process must never fall back to the general SMTP key, even
+// when the shop, recipient or staging configuration is incomplete.
+export function stagingCodeAllowed(shop: CodeShop): boolean {
+  if (!isolated || !stagingDatabase || process.env.OPERATOR_STAGING_CODE_ENABLED !== "true")
+    return false;
+  const target = process.env.OPERATOR_STAGING_CODE_TO;
+  return (
+    ["postgres:", "postgresql:"].includes(database.protocol) &&
+    (database.port || "5432") === "5432" &&
+    !database.search &&
+    !database.hash &&
+    localHttpUrl(env.FRONTEND_URL) &&
+    localHttpUrl(env.DASHBOARD_URL) &&
+    Number.isSafeInteger(shop.id) &&
+    shop.id > 0 &&
+    String(shop.id) === process.env.OPERATOR_STAGING_CODE_SHOP_ID &&
+    !!target &&
+    extractRecipientAddress(target) === target &&
+    shop.contactEmail === target &&
+    !!process.env.OPERATOR_STAGING_SMTP2GO_API_KEY?.trim()
+  );
+}
+
+export async function sendStagingCode(
+  shop: CodeShop,
+  to: string,
+  subject: string,
+  html: string,
+  onUnknown: () => void,
+) {
+  if (!stagingCodeAllowed(shop) || to !== shop.contactEmail) return false;
+  return postMail(process.env.OPERATOR_STAGING_SMTP2GO_API_KEY, to, subject, html, {
+    errorSource: "operator-code",
+    onUnknown,
+  });
+}
 
 /**
  * Shape of the SMTP2GO `/v3/email/send` response we care about. An HTTP 200 can
@@ -45,7 +95,7 @@ interface Smtp2goResponse {
  * @param html - Rendered HTML body.
  * @param options.replyTo - Optional Reply-To address, sent as a custom header. Dropped when it is not a single well-formed address.
  * @param options.errorSource - Tag used when persisting a failure to background errors. Defaults to `"email"`.
- * @returns `true` if SMTP2GO accepted and delivered the message, `false` on error or when mail is disabled.
+ * @returns `true` if SMTP2GO accepted the message (delivery is not confirmed), `false` on error or when mail is disabled.
  *
  * @remarks
  * Both `to` and `replyTo` become mail headers and may carry values submitted
@@ -57,7 +107,18 @@ export async function sendMail(
   to: string,
   subject: string,
   html: string,
-  options?: { replyTo?: string; errorSource?: string },
+  options?: { replyTo?: string; errorSource?: string; onUnknown?: () => void },
+): Promise<boolean> {
+  if (isolated) return false;
+  return postMail(generalKey, to, subject, html, options);
+}
+
+async function postMail(
+  apiKey: string | undefined,
+  to: string,
+  subject: string,
+  html: string,
+  options: Parameters<typeof sendMail>[3],
 ): Promise<boolean> {
   if (!apiKey) {
     logger.warn("email skipped: SMTP2GO_API_KEY not set");
@@ -67,7 +128,7 @@ export async function sendMail(
   // An empty or malformed recipient is a caller no-op, not a provider failure:
   // do not call the provider (it returns a 422) and do not record an error.
   if (!isEmailRecipient(to)) {
-    logger.warn({ subject }, "email skipped: invalid recipient address");
+    logger.warn("email skipped: invalid recipient address");
     return false;
   }
 
@@ -77,15 +138,17 @@ export async function sendMail(
   const replyTo = options?.replyTo;
   const usableReplyTo = isEmailRecipient(replyTo) ? replyTo : undefined;
   if (replyTo !== undefined && usableReplyTo === undefined) {
-    logger.warn({ subject }, "email reply-to dropped: invalid address");
+    logger.warn("email reply-to dropped: invalid address");
   }
 
   const errorSource = options?.errorSource ?? "email";
-  logger.info({ to, subject, from: FROM }, "sending email");
+  logger.info({ operation: errorSource }, "sending email");
 
   try {
     const response = await fetch(SMTP2GO_ENDPOINT, {
       method: "POST",
+      redirect: "error",
+      ...(options?.onUnknown ? { signal: AbortSignal.timeout(15000) } : {}),
       headers: {
         "X-Smtp2go-Api-Key": apiKey,
         "Content-Type": "application/json",
@@ -104,27 +167,54 @@ export async function sendMail(
 
     const result = (await response.json().catch(() => null)) as Smtp2goResponse | null;
     const data = result?.data;
-    const accepted = response.ok && (data?.succeeded ?? 0) >= 1 && (data?.failed ?? 0) === 0;
+    const accepted =
+      response.ok &&
+      data?.succeeded === 1 &&
+      data.failed === 0 &&
+      !data.error &&
+      !data.error_code &&
+      (data.failures === undefined || (Array.isArray(data.failures) && data.failures.length === 0));
 
     if (!accepted) {
-      // Shape the error so the dashboard's Provider-{Fehler,Meldung,Status}
-      // columns (error.name / error.message / error.status) stay populated.
-      void recordBackgroundError(
-        errorSource,
-        {
-          name: data?.error_code ?? "smtp2go_error",
-          message: data?.error ?? "SMTP2GO did not accept the message",
-          status: response.status,
-        },
-        { to, subject },
-      );
+      // A single recipient cannot both succeed and fail. Only a clear rejection
+      // is retryable. Missing counts, contradictions and upstream outages are not.
+      const rejected =
+        response.status < 500 &&
+        response.status !== 408 &&
+        (data?.succeeded === 0 || data?.succeeded === undefined) &&
+        (data?.failed === 1 || (typeof data?.error === "string" && data.error.length > 0));
+      if (!rejected) options?.onUnknown?.();
+      if (options?.onUnknown) {
+        recordOperatorError(errorSource, rejected ? "failed" : "unknown", response.status);
+      } else {
+        void recordBackgroundError(
+          errorSource,
+          {
+            name: data?.error_code ?? "smtp2go_error",
+            message: data?.error ?? "SMTP2GO did not confirm acceptance",
+            status: response.status,
+          },
+          { to, subject },
+        );
+      }
       return false;
     }
 
-    logger.info({ succeeded: data?.succeeded }, "email sent");
+    logger.info({ succeeded: data?.succeeded }, "email accepted by SMTP2GO");
     return true;
   } catch (err) {
-    void recordBackgroundError(errorSource, err, { to, subject });
+    options?.onUnknown?.();
+    if (options?.onUnknown) recordOperatorError(errorSource, "unknown", 502);
+    else void recordBackgroundError(errorSource, err, { to, subject });
     return false;
   }
+}
+
+// The provider or transport may echo the entire payload, including credentials.
+function recordOperatorError(operation: string, outcome: "failed" | "unknown", status: number) {
+  void recordBackgroundError(
+    operation,
+    { name: "SMTP2GO_UNCONFIRMED", message: "SMTP2GO did not confirm acceptance", status },
+    { operation, outcome, errorId: crypto.randomUUID() },
+  );
 }

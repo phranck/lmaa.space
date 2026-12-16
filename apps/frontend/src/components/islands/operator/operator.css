@@ -1,0 +1,56 @@
+/* Notices and sections share one radius, with separate padding. */
+.operator-editor {
+  --radius-card: 18px;
+  --card-padding: var(--public-card-padding);
+}
+
+.operator-editor .operator-cards {
+  --card-padding: 10px;
+  --operator-gap: 1.75rem;
+  gap: var(--operator-gap);
+}
+
+/* Two 18rem cards plus the gap leave room for the social controls.
+   One shared grid track ends at the taller column, above the actions. */
+@container (min-width: 37.75rem) {
+  .operator-editor .operator-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .operator-cards[data-flow="ready"] > section {
+    grid-area: 1 / 1;
+    margin-block-start: var(--operator-top, 0px);
+  }
+
+  .operator-cards[data-flow="ready"] > section:nth-child(even) {
+    grid-column: 2;
+  }
+}
+
+.operator-editor .operator-card {
+  --operator-inner-radius: max(0px, calc(var(--radius-card) - var(--card-border-width)));
+  border-width: var(--card-border-width);
+  border-style: solid;
+  border-color: var(--ds-section-header-bg);
+  /* Back the rounded header with its own colour to avoid a seam at the corners. */
+  background-color: var(--ds-section-header-bg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--ds-shadow-sm);
+}
+
+.operator-editor .operator-header {
+  border-radius: var(--operator-inner-radius) var(--operator-inner-radius) 0 0;
+  padding-inline: 14px;
+}
+
+/* Limit the inset radius to the body so standalone actions keep their shape. */
+.operator-editor .operator-body {
+  --radius-control: max(0px, calc(var(--radius-card) - var(--card-padding)));
+  background-color: var(--ds-section-body-bg);
+  border-radius: 0 0 var(--operator-inner-radius) var(--operator-inner-radius);
+  padding: var(--card-padding);
+}
+
+.operator-editor .operator-label {
+  padding-inline: var(--radius-control);
+}

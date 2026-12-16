@@ -30,6 +30,7 @@ vi.mock("../middleware/auth.js", () => ({
   requireAdmin: vi.fn((_c: unknown, next: () => Promise<void>) => next()),
 }));
 
+import { HttpError } from "../lib/http.js";
 import { shopsRoutes } from "../routes/admin/shops.js";
 
 describe("shopsRoutes", () => {
@@ -116,6 +117,33 @@ describe("shopsRoutes", () => {
       expect(res.status).toBe(404);
     });
   });
+
+  it.each(["PATCH", "PUT"])(
+    "rejects unversioned contact writes and exposes %s conflicts",
+    async (method) => {
+      const save = (body: unknown) =>
+        app.request("/shops/1", {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      expect((await save({ contactEmail: "old@example.test" })).status).toBe(400);
+      expect(serviceMocks.updateManagedAdminShop).not.toHaveBeenCalled();
+      const expectedUpdatedAt = "2026-01-01T12:00:00.000Z";
+      serviceMocks.updateManagedAdminShop.mockRejectedValueOnce(
+        new HttpError(409, "Reload the shop", "SHOP_STALE"),
+      );
+      const conflict = await save({ expectedUpdatedAt, contactEmail: "" });
+      expect(serviceMocks.updateManagedAdminShop).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ expectedUpdatedAt, contactEmail: "" }),
+      );
+      expect(conflict.status).toBe(409);
+      expect(await conflict.json()).toEqual({
+        error: { code: "SHOP_STALE", message: "Reload the shop", errorId: expect.any(String) },
+      });
+    },
+  );
 
   describe("PATCH /shops/:id (logoBackgroundColor validation)", () => {
     it("rejects invalid hex string on shop update", async () => {
