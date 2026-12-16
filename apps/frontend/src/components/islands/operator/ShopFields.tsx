@@ -14,6 +14,7 @@ import { useId, type ComponentProps, type ReactNode } from "react";
 import {
   CountryCodeSelect,
   DashboardSection,
+  MarkdownEditor,
   PAYMENT_METHODS,
   SocialMediaEditor,
   createDefaultCountryCodeOptions,
@@ -151,6 +152,7 @@ export function ShopFields({
   update,
   upload,
 }: Props) {
+  const descriptionLabel = useId();
   const descriptionHelp = useId();
   const h = value.headquarters;
   const image = preview ?? value.logo ?? fallback;
@@ -262,17 +264,19 @@ export function ShopFields({
       </Group>
       <Group title="Angebot" icon={TagIcon}>
         <div className={fieldLayout}>
-          <label className={fieldLayout}>
-            <span className={fieldLabel}>Beschreibung (Markdown)</span>
-            <textarea
-              aria-describedby={descriptionHelp}
-              rows={7}
-              maxLength={5000}
-              className={inputClass + " !h-auto py-2"}
-              value={value.description}
-              onChange={(e) => update({ description: e.target.value })}
-            />
-          </label>
+          <span id={descriptionLabel} className={fieldLabel}>
+            Beschreibung (Markdown)
+          </span>
+          <MarkdownEditor
+            mode="shop-description"
+            labelledBy={descriptionLabel}
+            describedBy={descriptionHelp}
+            rows={7}
+            maxLength={5000}
+            className="w-full min-w-0"
+            value={value.description}
+            onChange={(description) => update({ description })}
+          />
           <p
             id={descriptionHelp}
             className="mt-1 text-xs leading-relaxed text-[var(--ds-text-muted)]"

@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
 import {
   CountryCodeSelect,
   createDefaultCountryCodeOptions,
+  MarkdownEditor,
   PAYMENT_METHODS,
   createDefaultRegionOptions,
 } from "@lmaa/ui";
@@ -179,10 +181,11 @@ it("prefills all editable fields and restores the original image on removal", as
     "Wien",
     "Paket",
     "https://example.test",
-    "Text",
     /A\s+B/,
   ])
     await screen.findByDisplayValue(value);
+  const description = await screen.findByRole("textbox", { name: "Beschreibung (Markdown)" });
+  expect(EditorView.findFromDOM(description)?.state.doc.toString()).toBe(shop.description);
   expect(screen.getByText("Bücher")).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Land" }).textContent).toContain("🇦🇹ATÖsterreich");
   for (const label of ["PayPal", "Österreich"])
@@ -573,7 +576,12 @@ it("keeps all section insets on the body and removes inline spacing from the off
   await screen.findByDisplayValue(shop.name);
   const notice = screen.getByText(/Beim Speichern werden deine Änderungen/);
   expect(notice.parentElement?.style.borderRadius).toBe(card.borderRadius);
-  const areas = screen.getAllByRole("textbox").filter((el) => el.tagName === "TEXTAREA");
+  const offer = within(screen.getByRole("region", { name: "Angebot" }));
+  const editor = await offer.findByRole("textbox", { name: "Beschreibung (Markdown)" });
+  const areas = [
+    editor.closest(".rounded-control")!,
+    offer.getByRole("textbox", { name: /Marken/ }),
+  ];
   expect(areas).toHaveLength(2);
   for (const field of areas) {
     expect(field.parentElement?.classList.contains("grid")).toBe(true);
@@ -593,8 +601,11 @@ it("keeps all section insets on the body and removes inline spacing from the off
     "combobox",
   );
   expect(categoriesField.classList.contains("!flex")).toBe(true);
-  for (const choice of screen.getAllByRole("button", { pressed: true })) {
-    expect(choice.classList.contains("ring-inset")).toBe(true);
+  for (const name of ["Versandregionen", "Zahlungsarten"]) {
+    const group = within(screen.getByRole("region", { name }));
+    for (const choice of group.getAllByRole("button", { pressed: true })) {
+      expect(choice.classList.contains("ring-inset")).toBe(true);
+    }
   }
 });
 it("lays out seven cards in reading order without stretching them or pairing the logo with actions", async () => {
@@ -626,13 +637,16 @@ it("stacks each column independently as cards resize without replacing focused f
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(callback: typeof resize) {
-        resize = callback;
-      }
+      constructor(private callback: typeof resize) {}
       observe(target: HTMLElement) {
+        // CodeMirror observes its own DOM independently of the card layout.
+        if (target.tagName !== "SECTION") return;
+        resize = this.callback;
         observed.push(target);
       }
-      disconnect = disconnect;
+      disconnect() {
+        if (resize === this.callback) disconnect();
+      }
     },
   );
   setup(success(shop), categories());
@@ -1039,10 +1053,107 @@ it("resets uploads to the latest successful save even after a later failed save"
   expect(mock).toHaveBeenCalledTimes(4);
 });
 
+// jsdom has no layout engine. CodeMirror measures text ranges on animation frames.
+beforeAll(() => {
+  const ranges = Range.prototype;
+  const methods = {
+    getClientRects: () => [],
+    getBoundingClientRect: () => new DOMRect(),
+  };
+  const missing = Object.keys(methods).filter((key) => !(key in ranges));
+  for (const key of missing)
+    Object.defineProperty(ranges, key, {
+      configurable: true,
+      value: methods[key as keyof typeof methods],
+    });
+  return () => {
+    for (const key of missing) Reflect.deleteProperty(ranges, key);
+  };
+});
+
+it("retains the full dashboard Markdown footer and commands by default", async () => {
+  const change = vi.fn();
+  render(<MarkdownEditor value="" onChange={change} />);
+  const field = await screen.findByRole("textbox");
+  expect(screen.getByRole("button", { name: /Leerzeichen/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Zeilennummern/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Zeilenumbruch/ })).toBeTruthy();
+  expect(field.closest(".cm-editor")?.querySelector(".cm-lineNumbers")).toBeTruthy();
+  for (const label of ["Link", "Durch.", "Shortcodes"])
+    expect(screen.getByText(label)).toBeTruthy();
+  const mod = { ctrlKey: true };
+  fireEvent.keyDown(field, { key: "k", ...mod });
+  expect(change).toHaveBeenCalledWith("[]()");
+  fireEvent.keyDown(field, { key: "D", keyCode: 68, shiftKey: true, ...mod });
+  expect(change).toHaveBeenCalledWith("[](~~~~)");
+});
+
+it("always wraps operator Markdown without gutters or persisted dashboard settings", async () => {
+  const getItem = vi.fn((key: string) => (key.endsWith("line-wrap") ? "off" : "on"));
+  const setItem = vi.fn();
+  vi.stubGlobal("localStorage", { getItem, setItem });
+  render(
+    <MarkdownEditor
+      mode="shop-description"
+      value={"Langer Text\nWeitere Zeile"}
+      onChange={vi.fn()}
+    />,
+  );
+  const field = await screen.findByRole("textbox");
+  expect(field.classList.contains("cm-lineWrapping")).toBe(true);
+  expect(field.closest(".cm-editor")?.querySelector(".cm-gutters")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(field.querySelector(".cm-highlightSpace, .cm-highlightTab, .cm-lineEndMark")).toBeNull();
+  expect(getItem).not.toHaveBeenCalled();
+  expect(setItem).not.toHaveBeenCalled();
+});
+
 it("explains basic Markdown and rejects invalid descriptions without submitting", async () => {
   const legacy = { ...shop, description: "[Alt](/alt)" };
   const mock = setup(success(legacy), categories());
-  const field = await screen.findByLabelText("Beschreibung (Markdown)");
+  const field = await screen.findByRole("textbox", { name: "Beschreibung (Markdown)" });
+  const view = EditorView.findFromDOM(field);
+  expect(view).toBeTruthy();
+  if (!view) throw new Error("Missing Markdown editor");
+  const section = within(screen.getByRole("region", { name: "Angebot" }));
+  for (const hint of ["Fett", "Kursiv", "Unterstreichen", "Liste", "Nummeriert"]) {
+    expect(section.getByText(hint)).toBeTruthy();
+  }
+  for (const hint of ["Link", "Durch.", "Shortcodes"]) expect(section.queryByText(hint)).toBeNull();
+  const replace = (insert: string) =>
+    act(() => {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert },
+        selection: { anchor: 0, head: insert.length },
+      });
+    });
+  const mod = { ctrlKey: true };
+  for (const [key, expected] of [
+    ["b", "**Text**"],
+    ["i", "*Text*"],
+    ["u", "++Text++"],
+    ["k", "Text"],
+    ["D", "Text"],
+  ]) {
+    replace("Text");
+    fireEvent.keyDown(field, {
+      key,
+      keyCode: key.toUpperCase().charCodeAt(0),
+      ...mod,
+      shiftKey: key === "D",
+    });
+    expect(view.state.doc.toString()).toBe(expected);
+  }
+  replace("- Eins");
+  act(() => {
+    view.dispatch({ selection: { anchor: 6 } });
+  });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(view.state.doc.toString()).toBe("- Eins\n- ");
+  act(() => {
+    view.dispatch({ changes: { from: 0, insert: "x".repeat(5001) } });
+  });
+  expect(view.state.doc.toString()).toBe("- Eins\n- ");
   const help = document.getElementById(field.getAttribute("aria-describedby") ?? "");
   expect(help?.textContent).toContain("++unterstrichen++");
   expect(payload(legacy, { ...draftOf(legacy), name: "Neu" })).toEqual({
@@ -1055,11 +1166,17 @@ it("explains basic Markdown and rejects invalid descriptions without submitting"
     "<b>HTML</b>",
     "- www.test.de",
   ]) {
-    fireEvent.change(field, { target: { value: description } });
+    replace(description);
     await click("Änderungen speichern");
     expect((await screen.findByRole("alert")).textContent).toContain("Beschreibung");
     expect(mock).toHaveBeenCalledTimes(2);
   }
+  fireEvent.click(screen.getByRole("button", { name: "Rückgängig" }));
+  const restored = await screen.findByRole("textbox", { name: "Beschreibung (Markdown)" });
+  expect(EditorView.findFromDOM(restored)?.state.doc.toString()).toBe(legacy.description);
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Rückgängig" }).parentElement,
+  );
   const description = "**Fett** und _kursiv_ sowie ++unterstrichen++\n\n1. Eins";
   expect(payload(shop, { ...draftOf(shop), description })).toMatchObject({ description });
 });
