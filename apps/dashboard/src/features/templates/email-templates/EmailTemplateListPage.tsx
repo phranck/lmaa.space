@@ -8,7 +8,7 @@ import {
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
-import type { EmailTemplate, EmailTemplateInput } from "@lmaa/contracts";
+import type { EmailTemplateInput } from "@lmaa/contracts";
 import { formatDate } from "@lmaa/shared";
 
 import { ContentUnavailableView } from "@/components/ui/ContentUnavailableView.tsx";
@@ -23,7 +23,6 @@ import {
 import { Dialog, dialogHeaderIconClass } from "@/components/ui/Dialog.tsx";
 import { PageHeader } from "@/components/ui/PageHeader.tsx";
 import { PageBody, PageLayout } from "@/components/ui/PageLayout.tsx";
-import { SystemTemplateChip } from "@/components/ui/SystemTemplateChip.tsx";
 import type { ColumnDef } from "@/components/ui/Table.tsx";
 import { DataTable } from "@/components/ui/Table.tsx";
 import { TableActionButton } from "@/components/ui/TableActionButton.tsx";
@@ -34,11 +33,14 @@ import {
   exportEmailTemplateSingle,
 } from "@/features/templates/hooks/emailTemplateExport.ts";
 import {
+  type ManagedEmailTemplate,
   useDeleteEmailTemplate,
   useEmailTemplates,
   useImportEmailTemplate,
 } from "@/features/templates/hooks/useEmailTemplates.ts";
 import { useImportQueue } from "@/lib/hooks/useImportQueue.ts";
+
+import { EmailTemplateStatus } from "./EmailTemplateStatus.tsx";
 
 type ImportTemplateData = EmailTemplateInput;
 
@@ -102,7 +104,7 @@ export function EmailTemplateListPage() {
     });
   }
 
-  const columns = useMemo<ColumnDef<EmailTemplate>[]>(
+  const columns = useMemo<ColumnDef<ManagedEmailTemplate>[]>(
     () => [
       {
         id: "name",
@@ -120,18 +122,19 @@ export function EmailTemplateListPage() {
             >
               {tpl.name}
             </button>
-            {tpl.isSystemTemplate && <SystemTemplateChip label={m.systemBadge} />}
+            <EmailTemplateStatus
+              systemLocked={tpl.systemLocked}
+              isSystemTemplate={tpl.isSystemTemplate}
+            />
           </div>
         ),
       },
       {
         id: "subject",
         header: m.templateSubject,
-        // The subject takes whatever the other columns leave and shortens with
-        // an ellipsis inside it. `max-w-0` with `w-full` is what lets the cell
-        // shrink below its text: without it the subject sets the column's
-        // minimum width, the table grows past the card, and the buttons on the
-        // right are cut off rather than the text.
+        // Preserve the subject's former third of the space left by the actions.
+        // Name is the only flexible column and gets all space saved on the date.
+        headerClassName: "w-[calc((100cqw_-_28rem)/3)]",
         cellClassName: "w-full max-w-0",
         cell: (tpl) => (
           <span className="block truncate text-[var(--ds-text-muted)]">{tpl.subject || "-"}</span>
@@ -140,6 +143,7 @@ export function EmailTemplateListPage() {
       {
         id: "createdAt",
         header: m.tableCreated,
+        headerClassName: "w-32",
         sortKey: (tpl) => tpl.createdAt,
         cell: (tpl) => (
           <span suppressHydrationWarning className="text-xs text-[var(--ds-text-muted)]">
@@ -165,7 +169,7 @@ export function EmailTemplateListPage() {
             <TableActionButton
               variant="danger"
               onClick={() => setDeleteTarget({ id: tpl.id, name: tpl.name })}
-              disabled={deleteMutation.isPending || tpl.isSystemTemplate}
+              disabled={deleteMutation.isPending || tpl.isSystemTemplate || tpl.systemLocked}
               icon={<TrashIcon weight="duotone" className="size-3.5" />}
               label={m.deleteTemplate}
             />
@@ -217,7 +221,7 @@ export function EmailTemplateListPage() {
         )}
 
         {!isLoading && templates.length > 0 && (
-          <div className="-mx-3 -mt-3">
+          <div className="-mx-3 -mt-3 [container-type:inline-size]">
             <DataTable
               columns={columns}
               data={templates}

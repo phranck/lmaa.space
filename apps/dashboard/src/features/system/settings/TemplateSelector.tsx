@@ -56,6 +56,8 @@ export const approvalLabels = {
     title: "Shopbetreiber bei Veröffentlichung benachrichtigen",
     subtitle: "Einmalig an die im Shop hinterlegte Kontaktadresse",
     standard: "Standard",
+    automatic: "Automatisch",
+    noDefault: "Keine Standardvorlage zugeordnet. Bitte wähle eine Vorlage.",
     incompatible: "Nicht geeignet",
     missing_link: "Der Link zum Shop-Editor fehlt.",
     invalid_link:
@@ -78,6 +80,8 @@ export const approvalLabels = {
     title: "Notify shop operators on publication",
     subtitle: "Sent once to the shop’s stored contact address",
     standard: "Default",
+    automatic: "Automatic",
+    noDefault: "No default template is assigned. Choose a template.",
     incompatible: "Incompatible",
     missing_link: "The shop editor link is missing.",
     invalid_link: "The editor link is hidden or not clickable. Use visible link text outside code.",

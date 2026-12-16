@@ -1,9 +1,9 @@
-import type { EmailTemplate } from "@lmaa/contracts";
-
 import { downloadJson } from "@/lib/download.ts";
 
-export function exportEmailTemplateSingle(template: EmailTemplate) {
-  const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = template;
+import type { ManagedEmailTemplate } from "./useEmailTemplates.ts";
+
+export function exportEmailTemplateSingle(template: ManagedEmailTemplate) {
+  const { id: _id, createdAt: _c, updatedAt: _u, systemLocked: _locked, ...fields } = template;
   downloadJson(`${template.name}.json`, {
     version: 1,
     exportedAt: new Date().toISOString(),

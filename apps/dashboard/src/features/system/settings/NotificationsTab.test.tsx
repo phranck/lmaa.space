@@ -148,9 +148,9 @@ it("saves only the operator assignment and displays the saved template on return
     fireEvent.click(choice());
     fireEvent.click(screen.getByRole("option", { name }));
   };
-  expect(choice().textContent).toContain("Standard");
+  expect(choice().textContent).toContain("Automatisch");
   fireEvent.click(choice());
-  expect(screen.getAllByRole("option")).toHaveLength(4);
+  expect(screen.getAllByRole("option")).toHaveLength(5);
   expect(screen.getByRole("listbox").textContent).toContain("Shop · Freigabe");
   fireEvent.click(choice());
   const button = () => screen.getAllByRole("button", { name: "Speichern" })[1] as HTMLButtonElement;
@@ -176,13 +176,13 @@ it("saves only the operator assignment and displays the saved template on return
   settings[key] = "8";
   view.rerender(<NotificationsTab key="saved" />);
   expect(choice().textContent).toBe("Shop · Dein Shop ist gelistet (2)");
-  choose(/Standard/);
+  choose(/Automatisch/);
   expect(button().disabled).toBe(false);
   fireEvent.click(button());
   expect(mutate).toHaveBeenLastCalledWith({ key, value: "" });
   choices.splice(1, 1);
   view.rerender(<NotificationsTab key="incompatible" />);
-  expect(choice().textContent).toContain("Standard");
+  expect(choice().textContent).toContain("Automatisch");
   expect(screen.getByRole("status").textContent).toContain("Standardvorlage");
   expect(button().disabled).toBe(true);
   settings[key] = "9";
@@ -227,3 +227,33 @@ it("recognizes the numeric default ID without a fallback warning or a pending ch
     delete settings[key];
   }
 });
+it.each([true, false])(
+  "saves a real template ID with or without a default binding (%s)",
+  (hasBinding) => {
+    const key = SETTINGS_KEYS.OPERATOR_APPROVAL_TEMPLATE_ID;
+    const previous = settings[key];
+    const standard = choices[0];
+    const initial = standard.isDefault;
+    try {
+      settings[key] = "";
+      standard.isDefault = hasBinding;
+      mutate.mockClear();
+      render(<NotificationsTab />);
+      const trigger = screen.getAllByRole("combobox")[1];
+      if (!hasBinding) expect.soft(trigger.textContent).not.toContain("Standard");
+      fireEvent.click(trigger);
+      if (!hasBinding) expect.soft(screen.queryByRole("option", { name: /Standard/ })).toBeNull();
+      fireEvent.click(
+        screen.getByRole("option", {
+          name: hasBinding ? /^Standard · Shop · Freigabe$/ : /^Shop · Freigabe$/,
+        }),
+      );
+      fireEvent.click(screen.getAllByRole("button", { name: "Speichern" })[1]);
+      expect(mutate).toHaveBeenCalledExactlyOnceWith({ key, value: "7" });
+    } finally {
+      standard.isDefault = initial;
+      if (previous === undefined) delete settings[key];
+      else settings[key] = previous;
+    }
+  },
+);

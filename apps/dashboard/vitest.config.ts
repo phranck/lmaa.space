@@ -50,6 +50,10 @@ export default defineConfig({
         import.meta.dirname,
         "../../packages/ui/src/shop-edit-form.ts",
       ),
+      "@lmaa/ui/markdown-editor": resolve(
+        import.meta.dirname,
+        "../../packages/ui/src/MarkdownEditorCore.tsx",
+      ),
       "@lmaa/ui": resolve(import.meta.dirname, "../../packages/ui/src/index.ts"),
     },
   },
