@@ -4,6 +4,7 @@ import postgres, { type Sql } from "postgres";
 
 import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
+import { registerOperatorTemplates } from "../services/operator-templates.js";
 import {
   assertMigrationTableOwnership,
   assertSafeMigrationConnection,
@@ -71,6 +72,7 @@ export async function runMigrations(): Promise<void> {
         databaseUrl === env.DATABASE_URL ? sql : postgres(env.DATABASE_URL, { max: 1 });
       try {
         await assertDatabaseReady(runtime);
+        await registerOperatorTemplates(runtime === sql ? db : drizzle(runtime));
       } finally {
         if (runtime !== sql) await runtime.end();
       }

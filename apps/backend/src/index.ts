@@ -34,7 +34,6 @@ import { redirectUrlRoutes } from "./routes/redirect-urls.js";
 import { shopLogoRoutes } from "./routes/shop-logo.js";
 import { sitemapRoutes } from "./routes/sitemap.js";
 import { startBankWorker } from "./services/bank-ingestion.js";
-import { registerOperatorTemplates } from "./services/operator-mail.js";
 import { startPendingSponsorshipExpiry } from "./services/pending-sponsorships.js";
 import { startReviewWorker } from "./services/review/worker.js";
 import { startSessionCleanupJob } from "./services/sessions.js";
@@ -259,8 +258,6 @@ async function startServer() {
   if (env.RUN_MIGRATIONS_ON_STARTUP) {
     await runMigrations();
   }
-
-  await registerOperatorTemplates();
 
   // Keep the shared staging copy isolated even when mail delivery is disabled.
   const database = URL.parse(env.DATABASE_URL);

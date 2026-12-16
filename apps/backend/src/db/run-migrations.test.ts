@@ -31,8 +31,20 @@ const postgresMocks = vi.hoisted(() => {
   return { sql, factory: vi.fn(() => sql) };
 });
 
+vi.mock("../config/env.js", () => ({
+  env: { DATABASE_URL: "postgres://test:test@localhost:5432/test" },
+}));
 vi.mock("postgres", () => ({ default: postgresMocks.factory }));
-vi.mock("drizzle-orm/postgres-js", () => ({ drizzle: vi.fn(() => ({})) }));
+const upsert = vi.hoisted(() =>
+  vi.fn(async (_client: unknown) => {
+    callLog.push("templates");
+  }),
+);
+vi.mock("drizzle-orm/postgres-js", () => ({
+  drizzle: (client: unknown) => ({
+    insert: () => ({ values: () => ({ onConflictDoUpdate: () => upsert(client) }) }),
+  }),
+}));
 vi.mock("drizzle-orm/postgres-js/migrator", () => ({ migrate: migratorMocks.migrate }));
 const ready = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("./readiness.js", () => ({ assertDatabaseReady: ready }));
@@ -88,7 +100,32 @@ describe("runMigrations", () => {
     ready.mockRejectedValueOnce(new Error("Missing CRUD"));
     await expect(runMigrations()).rejects.toThrow("Missing CRUD");
     expect(safetyMocks.assertMigrationTableOwnership).toHaveBeenCalledAfter(migratorMocks.migrate);
+    expect(upsert).not.toHaveBeenCalled();
     expect(ready).toHaveBeenCalledAfter(safetyMocks.assertMigrationTableOwnership);
+    expect(postgresMocks.sql.end).toHaveBeenCalled();
+  });
+
+  it("registers templates on the ready runtime connection on each run under lock", async () => {
+    const runtime = Object.assign(vi.fn(), { end: vi.fn(), begin: vi.fn() });
+    const { getMigratorDatabaseUrl } = await import("./migrations/metadata.js");
+    vi.mocked(getMigratorDatabaseUrl).mockReturnValueOnce("postgres://localhost/migrator");
+    postgresMocks.factory.mockReturnValueOnce(postgresMocks.sql).mockReturnValueOnce(runtime);
+    await runMigrations();
+    expect(upsert).toHaveBeenCalledWith(runtime);
+    expect(upsert).toHaveBeenCalledAfter(ready);
+    expect(runtime.end).toHaveBeenCalledAfter(upsert);
+    expect(callLog.indexOf("templates")).toBeLessThan(
+      callLog.findIndex((entry) => entry.includes("pg_advisory_unlock")),
+    );
+    await runMigrations();
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert).toHaveBeenLastCalledWith(postgresMocks.sql);
+  });
+
+  it("releases the lock and propagates registration failures", async () => {
+    upsert.mockRejectedValueOnce(new Error("template write failed"));
+    await expect(runMigrations()).rejects.toThrow("template write failed");
+    expect(callLog.some((entry) => entry.includes("pg_advisory_unlock"))).toBe(true);
     expect(postgresMocks.sql.end).toHaveBeenCalled();
   });
 

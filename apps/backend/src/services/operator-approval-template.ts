@@ -3,9 +3,9 @@ import type { OperatorApprovalChoice, OperatorApprovalIssue } from "@lmaa/shared
 import type { EmailTemplate } from "../db/schema.js";
 import { getEmailTemplateById, listEmailTemplates } from "../repositories/email-templates.js";
 import { renderEmailTemplate } from "./email-renderer.js";
+import { approvalTemplateName, edit } from "./operator-templates.js";
 
-export const edit =
-  "Über [Shop bearbeiten]({{editorUrl}}) kannst du deine Angaben jederzeit aktualisieren. Fordere dort einen Einmalcode an. Er kommt in einer separaten E-Mail.";
+export { approvalTemplateName };
 
 export async function renderDefaultApproval(
   template: EmailTemplate,
@@ -34,9 +34,6 @@ export function hasEditorLink(html: string, url: string) {
   }
   return false;
 }
-
-export const approvalSubject = "Dein Shop ist jetzt bei lmaa.space gelistet";
-export const approvalTemplateName = "Shop · " + approvalSubject;
 
 // The dashboard list, settings writes and delivery share the same rendered check.
 export async function inspectTemplate(

@@ -145,7 +145,8 @@ async function load(
     }),
   }));
   const service = await import("../services/operator-mail.js");
-  await service.registerOperatorTemplates();
+  const { registerOperatorTemplates } = await import("../services/operator-templates.js");
+  await registerOperatorTemplates(fixture);
   expect(registered.size).toBe(7);
   return service;
 }
