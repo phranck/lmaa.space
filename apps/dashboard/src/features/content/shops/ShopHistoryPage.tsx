@@ -130,7 +130,7 @@ export function ShopHistoryPage() {
                     className={styles.summary}
                     aria-label={`${item.shopName}, ${labels[item.type]}, ${formatDateTime(item.createdAt, locale)}`}
                   >
-                    <CaretRightIcon aria-hidden="true" className={styles.chevron} />
+                    <CaretRightIcon size="1em" aria-hidden="true" className={styles.chevron} />
                     <span className="truncate font-medium">{item.shopName}</span>
                     <span className={styles.address}>{item.url}</span>
                     <span>

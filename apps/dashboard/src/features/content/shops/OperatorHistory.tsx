@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 
 import { formatDateTime } from "@lmaa/shared";
+import { PLATFORM_MAP } from "@lmaa/ui";
 
 import { DashboardButton } from "@/components/ui/DashboardButton.tsx";
 import { OverlayCard } from "@/components/ui/OverlayCard.tsx";
@@ -58,6 +59,33 @@ function display(field: string, value: unknown, categories: Props["categories"])
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+function historyValue(field: string, value: unknown, categories: Props["categories"]) {
+  if (field !== "socialMedia" || !Array.isArray(value) || !value.length) {
+    return display(field, value, categories);
+  }
+  return (
+    <ul className="mt-1 divide-y divide-[var(--ds-border)]">
+      {value.map((profile, index) => (
+        <li
+          key={index}
+          className="grid grid-cols-[7em_minmax(0,1fr)] gap-2 py-1.5 [overflow-wrap:anywhere]"
+        >
+          {typeof profile?.platform === "string" && typeof profile.url === "string" ? (
+            <>
+              <span className="font-medium">
+                {PLATFORM_MAP.get(profile.platform)?.label ?? profile.platform}
+              </span>
+              <span>{profile.url}</span>
+            </>
+          ) : (
+            <span className="col-span-2">{display(field, profile, categories)}</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function OperatorChanges({
   changes,
   categories,
@@ -74,14 +102,14 @@ export function OperatorChanges({
             <p>{after ? (before ? "Logo ersetzt" : "Logo hinzugefügt") : "Logo entfernt"}</p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 whitespace-pre-wrap break-words">
-              <p>
+              <div className="min-w-0">
                 <span className="block text-[var(--ds-text-muted)]">Vorher</span>
-                {display(field, before, categories)}
-              </p>
-              <p>
+                {historyValue(field, before, categories)}
+              </div>
+              <div className="min-w-0">
                 <span className="block text-[var(--ds-text-muted)]">Nachher</span>
-                {display(field, after, categories)}
-              </p>
+                {historyValue(field, after, categories)}
+              </div>
             </div>
           )}
         </div>

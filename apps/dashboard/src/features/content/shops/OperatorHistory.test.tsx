@@ -83,3 +83,31 @@ it("handles a failed history", async () => {
   open();
   expect(await screen.findByRole("alert")).toBeTruthy();
 });
+
+it("keeps each social profile and its platform together before and after a change", async () => {
+  const first = { url: "https://social.invalid/@shop", platform: "mastodon" };
+  const second = { platform: "codeberg", url: "https://codeberg.invalid/shop" };
+  const third = { platform: "website", url: "https://shop.invalid" };
+  vi.mocked(api.get).mockResolvedValueOnce([
+    {
+      id: 2,
+      createdAt: "2026-01-01T10:00:00Z",
+      changes: { socialMedia: { before: [third], after: [first, second, third] } },
+    },
+  ]);
+  open();
+  await screen.findByText("Soziale Medien");
+  const lists = screen.getAllByRole("list");
+  expect(
+    lists.map((list) =>
+      Array.from(list.children, (row) => Array.from(row.children, (cell) => cell.textContent)),
+    ),
+  ).toEqual([
+    [["Website", third.url]],
+    [
+      ["Mastodon", first.url],
+      ["Codeberg", second.url],
+      ["Website", third.url],
+    ],
+  ]);
+});
