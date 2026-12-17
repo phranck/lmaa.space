@@ -12,7 +12,7 @@ import type { operatorMail } from "../db/schema.js";
 import { extractRecipientAddress } from "../lib/email-address.js";
 import type { recordOperatorBounce } from "../repositories/operator-bounces.js";
 
-const input = z
+export const bounceInput = z
   .array(
     z
       .object({
@@ -55,14 +55,23 @@ class MatchError extends Error {
   }
 }
 
+export function legacyEventKey(shopId: number, occurredAt: Date) {
+  return createHash("sha256")
+    .update("legacy:" + shopId + ":" + occurredAt.toISOString())
+    .digest("hex");
+}
+
 export async function backfill(
   raw: unknown,
   contacts: Contact[],
-  history: (typeof operatorMail.$inferSelect)[],
+  history: Pick<
+    typeof operatorMail.$inferSelect,
+    "id" | "shopId" | "kind" | "outcome" | "createdAt" | "providerMessageDigest"
+  >[],
   insert: Insert,
   apply = false,
 ) {
-  const parsed = input.safeParse(raw);
+  const parsed = bounceInput.safeParse(raw);
   if (!parsed.success) throw new Error("Invalid bounce input");
   const seen = new Set<string>();
   const events = [];
@@ -90,11 +99,7 @@ export async function backfill(
       continue;
     }
     const mail = candidates[0];
-    const eventKey =
-      mail.providerMessageDigest ??
-      createHash("sha256")
-        .update("legacy:" + shopId + ":" + occurredAt.toISOString())
-        .digest("hex");
+    const eventKey = mail.providerMessageDigest ?? legacyEventKey(shopId, occurredAt);
     if (seen.has(eventKey)) throw new Error("Invalid bounce input");
     seen.add(eventKey);
     events.push({
@@ -118,22 +123,25 @@ export async function backfill(
   return result;
 }
 
+export async function readPrivateJson(file: string): Promise<unknown> {
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0)
+      throw new Error("Expected an owner-only file");
+    return JSON.parse(await handle.readFile("utf8"));
+  } finally {
+    await handle.close();
+  }
+}
+
 async function main() {
   const [file, option, ...unexpected] = process.argv.slice(2);
   if (!file || (option !== undefined && option !== "--apply") || unexpected.length)
     throw new Error("Expected a file and optional --apply");
   const apply = option === "--apply";
   const url = assertStaging(process.env);
-  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  let raw: unknown;
-  try {
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0)
-      throw new Error("Expected an owner-only file");
-    raw = JSON.parse(await handle.readFile("utf8"));
-  } finally {
-    await handle.close();
-  }
+  const raw = await readPrivateJson(file);
 
   const { shops, operatorMail } = await import("../db/schema.js");
   const { recordOperatorBounce } = await import("../repositories/operator-bounces.js");

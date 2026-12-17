@@ -17,6 +17,7 @@ import type { Shop as DbShop } from "../db/schema.js";
 import { HttpError } from "../lib/http.js";
 import type { HeadquartersInput } from "./headquarters.js";
 import { loadShopHeadquartersMap, upsertShopHeadquarters } from "./headquarters.js";
+import { correctedBouncePredicate } from "./operator-corrections.js";
 import { shopImage } from "./shop-image.js";
 import { assignCanonicalShopSlug } from "./shop-slugs.js";
 
@@ -78,6 +79,7 @@ function bounceProjection(enabled: boolean) {
 }
 
 function bounceCondition(filter?: ShopBounceFilter) {
+  if (filter === "corrected") return correctedBouncePredicate(sql`s.id`, sql`s.contact_email`);
   if (filter === "with") return sql`b.event_key IS NOT NULL`;
   if (filter === "without") return sql`b.event_key IS NULL`;
   if (filter === "hard" || filter === "soft") return sql`b.type = ${filter}`;

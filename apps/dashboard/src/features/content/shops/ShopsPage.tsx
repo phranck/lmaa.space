@@ -7,7 +7,7 @@ import {
   TrashIcon,
   XCircleIcon,
 } from "@phosphor-icons/react";
-import { useEffect, useMemo, useReducer } from "react";
+import { useEffect, useMemo, useReducer, useSyncExternalStore } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import type { ShopBounceFilter } from "@lmaa/shared";
@@ -49,9 +49,9 @@ import {
   useImportShopReviewResults,
   useShopVisibilityCounts,
 } from "./hooks/useAdminShops.ts";
-import { OperatorCampaign } from "./OperatorCampaign.tsx";
+import { correctedLabel, OperatorCampaign } from "./OperatorCampaign.tsx";
 
-const bounceFilters: ShopBounceFilter[] = ["all", "with", "without", "hard", "soft"];
+const bounceFilters: ShopBounceFilter[] = ["all", "with", "without", "hard", "soft", "corrected"];
 const bounceLabels = {
   de: {
     all: "Alle Zustellstatus",
@@ -59,6 +59,7 @@ const bounceLabels = {
     without: "Ohne Bounce",
     hard: "Hard Bounce",
     soft: "Soft Bounce",
+    corrected: correctedLabel,
   },
   en: {
     all: "All delivery statuses",
@@ -66,6 +67,7 @@ const bounceLabels = {
     without: "Without bounce",
     hard: "Hard Bounce",
     soft: "Soft Bounce",
+    corrected: "Bounce – email address corrected",
   },
 };
 
@@ -136,7 +138,13 @@ function useShopFilterOptions({
   return { categoryFilterOptions, filterOptions };
 }
 
+function subscribeViewport(change: () => void) {
+  window.addEventListener("resize", change);
+  return () => window.removeEventListener("resize", change);
+}
+
 function ShopsHeaderActions({
+  mobile,
   categoryFilter,
   categoryFilterOptions,
   exportDisabled,
@@ -151,6 +159,7 @@ function ShopsHeaderActions({
   onImportFile,
   onVisibilityFilterChange,
 }: {
+  mobile: boolean;
   categoryFilter: string;
   categoryFilterOptions: DropdownOption<string>[];
   exportDisabled: boolean;
@@ -168,6 +177,7 @@ function ShopsHeaderActions({
   return (
     <>
       <FilterDropdown
+        className={mobile ? "w-full" : undefined}
         value={categoryFilter}
         onChange={onCategoryFilterChange}
         options={categoryFilterOptions}
@@ -177,6 +187,7 @@ function ShopsHeaderActions({
       />
 
       <FilterDropdown
+        className={mobile ? "w-full" : undefined}
         value={visibilityFilter}
         onChange={onVisibilityFilterChange}
         options={visibilityFilterOptions}
@@ -222,15 +233,15 @@ function ShopsFooterSearch({
 }) {
   return (
     <PageFooter>
-      <div className="flex-1 flex justify-center">
-        <div className="relative">
+      <div className="min-w-0 flex-1 flex justify-center">
+        <div className="relative w-full max-w-104">
           <DashboardInput
             id="shops-search"
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={placeholder}
-            className="w-104 pr-8"
+            className="w-full pr-8"
           />
           {search ? (
             <DashboardIconButton
@@ -265,6 +276,7 @@ function ShopsFooterSearch({
 export function ShopsPage() {
   const { messages, locale } = useI18n();
   const shopsMessages = messages.shops;
+  const mobile = useSyncExternalStore(subscribeViewport, () => window.innerWidth < 768);
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -436,40 +448,48 @@ export function ShopsPage() {
     URL.revokeObjectURL(url);
   }
 
+  const actions = (
+    <>
+      {showBounces && (
+        <DashboardCombobox
+          className={mobile ? "w-full" : "w-44"}
+          title={bounceLabels[locale][bounceFilter]}
+          matchTriggerWidth={mobile}
+          fitViewport
+          aria-label={bounceLabels[locale][bounceFilter]}
+          portal
+          value={bounceFilter}
+          options={bounceFilters.map((value) => ({
+            value,
+            label: bounceLabels[locale][value],
+          }))}
+          onValueChange={changeBounceFilter}
+        />
+      )}
+      <ShopsHeaderActions
+        mobile={mobile}
+        categoryFilter={categoryFilter}
+        categoryFilterOptions={categoryFilterOptions}
+        exportDisabled={filtered.length === 0}
+        exportLimit={exportLimit}
+        importPending={importMutation.isPending}
+        shopsMessages={shopsMessages}
+        visibilityFilter={visibilityFilter}
+        visibilityFilterOptions={filterOptions}
+        onCategoryFilterChange={(value) => dispatch({ type: "setCategoryFilter", value })}
+        onExport={handleExport}
+        onExportLimitChange={(value) => dispatch({ type: "setExportLimit", value })}
+        onImportFile={handleImportFile}
+        onVisibilityFilterChange={handleVisibilityFilterChange}
+      />
+    </>
+  );
+
   return (
     <PageLayout className="min-h-auto">
       <PageHeader title={shopsMessages.title}>
-        {showBounces && (
-          <>
-            <OperatorCampaign />
-            <DashboardCombobox
-              className="w-44"
-              aria-label={bounceLabels[locale][bounceFilter]}
-              portal
-              value={bounceFilter}
-              options={bounceFilters.map((value) => ({
-                value,
-                label: bounceLabels[locale][value],
-              }))}
-              onValueChange={changeBounceFilter}
-            />
-          </>
-        )}
-        <ShopsHeaderActions
-          categoryFilter={categoryFilter}
-          categoryFilterOptions={categoryFilterOptions}
-          exportDisabled={filtered.length === 0}
-          exportLimit={exportLimit}
-          importPending={importMutation.isPending}
-          shopsMessages={shopsMessages}
-          visibilityFilter={visibilityFilter}
-          visibilityFilterOptions={filterOptions}
-          onCategoryFilterChange={(value) => dispatch({ type: "setCategoryFilter", value })}
-          onExport={handleExport}
-          onExportLimitChange={(value) => dispatch({ type: "setExportLimit", value })}
-          onImportFile={handleImportFile}
-          onVisibilityFilterChange={handleVisibilityFilterChange}
-        />
+        {showBounces && <OperatorCampaign corrected={bounceFilter === "corrected"} />}
+        {!mobile && actions}
       </PageHeader>
 
       <AlertDialog
@@ -482,6 +502,15 @@ export function ShopsPage() {
       </AlertDialog>
 
       <PageBody className="min-h-auto">
+        {mobile && (
+          <div
+            role="group"
+            aria-label={locale === "de" ? "Shopfilter" : "Shop filters"}
+            className="mb-6 flex min-w-0 flex-wrap items-center gap-2"
+          >
+            {actions}
+          </div>
+        )}
         {isLoading && (
           <div className="space-y-px">
             {Array.from({ length: 8 }, (_, i) => `sk-${i}`).map((key) => (

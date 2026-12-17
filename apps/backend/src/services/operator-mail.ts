@@ -10,11 +10,12 @@ import { extractRecipientAddress } from "../lib/email-address.js";
 import { logger } from "../lib/logger.js";
 import { providerMessageDigest } from "../lib/smtp2go-id.js";
 import { getSetting } from "../repositories/app-settings.js";
+import { recipientDigest } from "../repositories/operator-corrections.js";
 import { renderEmailTemplate } from "./email-renderer.js";
 import { sendMail, sendStagingCode, stagingCodeAllowed } from "./email.js";
 import { renderDefaultApproval, renderOperatorApproval } from "./operator-approval-template.js";
 import { renderCampaignTemplate, type CampaignSelection } from "./operator-campaign-template.js";
-import { staleAfter } from "./operator-dispatch.js";
+import { staleAfter, testKind } from "./operator-dispatch.js";
 import { templates } from "./operator-templates.js";
 
 export { templates };
@@ -188,7 +189,9 @@ export async function inviteOperator(
           })
         : null;
     const claim = await reserveInvitation(tx, id, attemptedAt, retry, reviewed);
-    return claim ? { shop, recipient, rendered, shopPageUrl } : undefined;
+    if (!claim) return;
+    const mailId = await reserveOperatorMail(tx, id, kind, recipient, attemptedAt);
+    return { shop, recipient, rendered, shopPageUrl, mailId };
   });
   if (!claimed) return;
   // The reservation commits before I/O. If persistence fails after the POST,
@@ -203,7 +206,7 @@ export async function inviteOperator(
     reportFailure(id, "operator." + kind);
     return "unknown" as const;
   });
-  await recordInvitation(id, kind, attemptedAt, outcome, delivery.providerMessageDigest);
+  await recordInvitation(id, claimed.mailId, attemptedAt, outcome, delivery.providerMessageDigest);
   return outcome;
 }
 export async function reserveInvitation(
@@ -229,15 +232,56 @@ export async function reserveInvitation(
   return claim;
 }
 
+type MailTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function reserveOperatorMail(
+  tx: MailTx,
+  shopId: number,
+  kind: string,
+  recipient: string,
+  createdAt: Date,
+) {
+  const [row] = await tx
+    .insert(operatorMail)
+    .values({
+      shopId,
+      kind,
+      outcome: "sending",
+      createdAt,
+      recipientDigest: kind === testKind ? undefined : recipientDigest(recipient),
+    })
+    .returning({ id: operatorMail.id });
+  return row.id;
+}
+
+export async function finishOperatorMail(
+  writer: Pick<MailTx, "update">,
+  shopId: number,
+  mailId: number,
+  outcome: Outcome,
+  providerMessageDigest?: string,
+) {
+  await writer
+    .update(operatorMail)
+    .set({ outcome, providerMessageDigest })
+    .where(
+      and(
+        eq(operatorMail.shopId, shopId),
+        eq(operatorMail.id, mailId),
+        eq(operatorMail.outcome, "sending"),
+      ),
+    );
+}
+
 export async function recordInvitation(
   id: number,
-  kind: string,
+  mailId: number,
   attemptedAt: Date,
   outcome: Outcome,
   providerMessageDigest?: string,
 ) {
   await db.transaction(async (tx) => {
-    await tx.insert(operatorMail).values({ shopId: id, kind, outcome, providerMessageDigest });
+    await finishOperatorMail(tx, id, mailId, outcome, providerMessageDigest);
     await tx
       .update(profiles)
       .set({ invitationState: outcome, invitationSent: outcome === "accepted" })
@@ -313,6 +357,17 @@ export async function reconcileInvitation(id: number, at: Date, accepted: boolea
       )
       .returning({ id: profiles.shopId });
     if (!updated) return false;
+    await tx
+      .update(operatorMail)
+      .set({ outcome })
+      .where(
+        and(
+          eq(operatorMail.shopId, id),
+          eq(operatorMail.createdAt, at),
+          inArray(operatorMail.kind, ["invitation", "approval", "notification"]),
+          inArray(operatorMail.outcome, ["unknown", "sending"]),
+        ),
+      );
     await tx.insert(operatorMail).values({ shopId: id, kind: "reconciliation", outcome });
     return true;
   });

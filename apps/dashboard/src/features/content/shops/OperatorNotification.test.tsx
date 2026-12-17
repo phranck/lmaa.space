@@ -42,11 +42,11 @@ const review = {
     { id: 4, name: "Systemkopie", isSystemTemplate: true, issues: [], confirmation: "four" },
   ],
 };
-async function open(overrides: Partial<typeof review> = {}) {
+async function open(overrides: Partial<typeof review> = {}, client = new QueryClient()) {
   vi.mocked(api.get).mockResolvedValue({ ...review, ...overrides });
   const submit = vi.fn((e) => e.preventDefault());
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <form onSubmit={submit}>
         <input aria-label="Kontakt" defaultValue="draft@example.invalid" />
         <OperatorNotification id={42} />
@@ -141,3 +141,27 @@ it("requires a separate decision and confirmation for the reviewed mail", async 
     confirmed: "failed",
   });
 });
+
+it.each(["accepted", "reconciled"])(
+  "invalidates the corrected shop list after %s",
+  async (state) => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
+    const list = ["shops-admin", "public", "corrected", 7, "admin"];
+    const campaign = ["operator-campaign", "live", "corrected"];
+    client.setQueryData(list, state === "accepted" ? [{ id: 42 }] : []);
+    client.setQueryData(campaign, []);
+    vi.mocked(api.post).mockResolvedValue({ state });
+    if (state === "accepted") {
+      await open({ repeat: true, state: "accepted" }, client);
+      fireEvent.click(screen.getByText("Erneut senden"));
+    } else {
+      const reconcile = { mailId: 13, at: "2026-01-01T10:00:00Z" };
+      await open({ state: "unknown", ...{ reconcile } }, client);
+      fireEvent.click(screen.getByText("Abgelehnt"));
+      fireEvent.click(screen.getByText("Abgleich bestätigen"));
+    }
+    await screen.findByText("Schließen");
+    expect(client.getQueryState(campaign)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+  },
+);

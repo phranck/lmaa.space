@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import { DashboardButton } from "@/components/ui/DashboardButton.tsx";
 import { DashboardInput } from "@/components/ui/DashboardControls.tsx";
@@ -44,7 +44,9 @@ type Shop = { id: number; name: string; state: keyof typeof labels; at: string |
 type Decision = { shop: Shop; confirmed: "accepted" | "failed" };
 type Batch = { template: Selection; shops: Shop[]; results: Shop["state"][] };
 
-export function OperatorCampaign() {
+export const correctedLabel = "Bounce – E-Mail-Adresse korrigiert";
+
+export function OperatorCampaign({ corrected = false }: { corrected?: boolean }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const { data: mode } = useQuery({
     queryKey: ["operator-campaign-mode"],
@@ -58,6 +60,7 @@ export function OperatorCampaign() {
       {trigger && (
         <CampaignPanel
           key={mode}
+          corrected={corrected}
           mode={mode}
           close={() => {
             setTrigger(null);
@@ -69,7 +72,75 @@ export function OperatorCampaign() {
   );
 }
 
-export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }) {
+type PanelProps = { mode: Mode; close: () => void };
+export function CampaignPanel({
+  mode,
+  close,
+  corrected: initial = false,
+}: PanelProps & { corrected?: boolean }) {
+  const [corrected, setCorrected] = useState(initial);
+  const stop = useRef(false);
+  useEffect(
+    () => () => {
+      stop.current = true;
+    },
+    [],
+  );
+  const stopBatch = useCallback(() => {
+    stop.current = true;
+    return true;
+  }, []);
+  const dismiss = () => {
+    stopBatch();
+    close();
+  };
+  return (
+    <OverlayCard
+      open
+      onClose={dismiss}
+      onEscape={stopBatch}
+      aria-label="Einladungen"
+      style={{
+        maxHeight: "calc(100dvh - 2rem)",
+        minHeight: "min(360px, calc(100dvh - 2rem))",
+        minWidth: "min(320px, calc(100vw - 2rem))",
+        maxWidth: "calc(100vw - 2rem)",
+      }}
+      size={{
+        persistOnDragOnly: true,
+        minHeight: 360,
+        storageKey: "shops:operator-campaign",
+        defaultWidth: 780,
+        defaultHeight: 620,
+      }}
+    >
+      <OverlayCard.Header>
+        <h2 className="text-base font-semibold">
+          {corrected ? correctedLabel : "Einladungen an Shopbetreiber"}
+        </h2>
+      </OverlayCard.Header>
+      {corrected ? (
+        <CorrectedCampaign mode={mode} stop={stop} close={dismiss} />
+      ) : (
+        <StandardCampaign
+          mode={mode}
+          stop={stop}
+          close={dismiss}
+          switchCampaign={() => setCorrected(true)}
+        />
+      )}
+    </OverlayCard>
+  );
+}
+
+type BatchProps = PanelProps & { stop: RefObject<boolean> };
+
+function StandardCampaign({
+  stop,
+  mode,
+  close,
+  switchCampaign,
+}: BatchProps & { switchCampaign: () => void }) {
   const preview = mode === "preview";
   const [page, setPage] = useState(0);
   const query = useQuery({
@@ -80,22 +151,13 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const { user } = useAuth();
-  const storageKey = getSegmentedStorageKey(user?.id, "shops:operator-campaign:limit");
-  const [limit, setLimit] = useState(() => readLimit(storageKey));
+  const { limit, changeLimit } = useBatchLimit();
   const template = useCampaignTemplate(mode);
   const [retry, setRetry] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [busy, setBusy] = useState(false);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [error, setError] = useState("");
-  const stop = useRef(false);
-  useEffect(
-    () => () => {
-      stop.current = true;
-    },
-    [],
-  );
   const rows = query.data ?? [];
   const valid = validLimit(limit);
   const candidates = rows.filter((row) =>
@@ -158,34 +220,18 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
       setBusy(false);
     }
   }
-  function dismiss() {
-    stop.current = true;
-    close();
-  }
+
   return (
-    <OverlayCard
-      open
-      onClose={dismiss}
-      aria-label="Einladungen"
-      style={{
-        maxHeight: "calc(100dvh - 2rem)",
-        minHeight: "min(360px, calc(100dvh - 2rem))",
-        minWidth: "min(320px, calc(100vw - 2rem))",
-        maxWidth: "calc(100vw - 2rem)",
-      }}
-      size={{
-        persistOnDragOnly: true,
-        minHeight: 360,
-        storageKey: "shops:operator-campaign",
-        defaultWidth: 780,
-        defaultHeight: 620,
-      }}
-    >
-      <OverlayCard.Header>
-        <h2 className="text-base font-semibold">Einladungen an Shopbetreiber</h2>
-      </OverlayCard.Header>
+    <>
       <OverlayCard.Body className="min-h-0 space-y-4 text-sm [overflow-wrap:anywhere]">
-        <strong>
+        <DashboardButton
+          className="max-w-full h-auto whitespace-normal"
+          disabled={busy || !!unfinished || !!decision || template.save.isPending}
+          onClick={switchCampaign}
+        >
+          {correctedLabel}
+        </DashboardButton>
+        <strong className="block">
           {preview
             ? "Lokale Vorschau mit Staging-Daten. Es werden keine E-Mails verschickt und keine Versanddaten geändert."
             : "Echter Versand an öffentliche Shops. Die Listenfilter gelten hier nicht."}
@@ -225,29 +271,14 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
             {!unfinished && !decision && (
               <section className="space-y-2">
                 <div className="flex flex-wrap items-center gap-3">
-                  <label className="flex items-center gap-2">
-                    Stapelgröße (1 bis 100)
-                    <DashboardInput
-                      className="w-20"
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={limit}
-                      disabled={locked}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setLimit(value);
-                        if (validLimit(value)) {
-                          try {
-                            localStorage.setItem(storageKey, String(Number(value)));
-                          } catch {
-                            /* Storage can be blocked. */
-                          }
-                        }
-                        setPage(0);
-                      }}
-                    />
-                  </label>
+                  <BatchLimit
+                    value={limit}
+                    disabled={locked}
+                    onChange={(value) => {
+                      changeLimit(value);
+                      setPage(0);
+                    }}
+                  />
                   <label>
                     <input
                       type="checkbox"
@@ -367,8 +398,262 @@ export function CampaignPanel({ mode, close }: { mode: Mode; close: () => void }
             {unfinished ? "Fortsetzen" : "Stapel senden"}
           </DashboardButton>
         )}
-        <DashboardButton onClick={dismiss}>Schließen</DashboardButton>
+        <DashboardButton onClick={close}>Schließen</DashboardButton>
       </OverlayCard.Footer>
-    </OverlayCard>
+    </>
+  );
+}
+
+function useBatchLimit() {
+  const { user } = useAuth();
+  const storageKey = getSegmentedStorageKey(user?.id, "shops:operator-campaign:limit");
+  const [limit, setLimit] = useState(() => readLimit(storageKey));
+  function changeLimit(value: string) {
+    setLimit(value);
+    if (validLimit(value)) {
+      try {
+        localStorage.setItem(storageKey, String(Number(value)));
+      } catch {
+        /* Storage can be blocked. */
+      }
+    }
+  }
+  return { limit, changeLimit };
+}
+
+function BatchLimit({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex flex-wrap items-center gap-2">
+      Stapelgröße (1 bis 100)
+      <DashboardInput
+        className="w-20"
+        type="number"
+        min={1}
+        max={100}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+type Correction = { id: number; name: string; recipient: string; confirmation: string | null };
+type Outcome = { id: number; name: string; state: "accepted" | "failed" | "unknown" };
+
+function CorrectedCampaign({ mode, close, stop }: BatchProps) {
+  const { user } = useAuth();
+  const template = useCampaignTemplate(mode);
+  const client = useQueryClient();
+  const preview = mode === "preview";
+  const { limit, changeLimit } = useBatchLimit();
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [results, setResults] = useState<Outcome[]>([]);
+  const [consent, setConsent] = useState<Correction[] | null>(null);
+  const selection =
+    template.ready && template.selected
+      ? {
+          templateId: template.selected.id,
+          revision: template.selected.revision,
+        }
+      : null;
+  const query = useQuery({
+    queryKey: ["operator-campaign", mode, "corrected", user?.id, user?.role, selection],
+    enabled: !!selection,
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        templateId: String(selection!.templateId),
+        revision: selection!.revision,
+      });
+      const data = await api.get<Correction[]>(path + "/corrected?" + params);
+      if (
+        !Array.isArray(data) ||
+        new Set(data.map((row) => row.id)).size !== data.length ||
+        data.some(
+          (row) =>
+            !Number.isSafeInteger(row.id) ||
+            row.id <= 0 ||
+            !row.name.trim() ||
+            !row.recipient.trim() ||
+            (!preview && !row.confirmation?.trim()),
+        )
+      ) {
+        throw new Error("Invalid corrected invitation preview");
+      }
+      return data;
+    },
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const rows = selection && query.isSuccess && !query.isFetching ? query.data : [];
+  const size = validLimit(limit) ? Number(limit) : 0;
+  const pages = size ? Math.ceil(rows.length / size) : 0;
+  const index = Math.max(0, Math.min(pages - 1, page));
+  const selected = rows.slice(index * size, (index + 1) * size);
+  const locked = busy || query.isFetching || template.pending;
+  const confirmed =
+    !!selected.length &&
+    consent?.length === selected.length &&
+    selected.every((row, i) => row === consent[i]);
+  function move(next: number) {
+    setConsent(null);
+    setPage(next);
+  }
+  async function send() {
+    if (preview || locked || !confirmed || !selection) return;
+    stop.current = false;
+    setBusy(true);
+    setConsent(null);
+    setResults([]);
+    setError("");
+    try {
+      for (const row of selected) {
+        if (stop.current) break;
+        const { state } = await api.post<Pick<Outcome, "state">>(
+          path + "/" + row.id + "?mode=live",
+          {
+            action: "corrected",
+            ...selection,
+            confirmation: row.confirmation,
+          },
+        );
+        setResults((previous) => [...previous, { id: row.id, name: row.name, state }]);
+        if (state !== "accepted") {
+          setError("Stapel unterbrochen. Bitte prüfe den Versandstatus vor einer Wiederholung.");
+          break;
+        }
+      }
+    } catch {
+      setError("Stapel unterbrochen. Bitte prüfe Versandstatus, Adressen und Vorlage erneut.");
+    } finally {
+      void client.invalidateQueries({ queryKey: ["shops-admin"] });
+      if (!stop.current) await query.refetch();
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <OverlayCard.Body className="min-h-0 space-y-4 text-sm [overflow-wrap:anywhere]">
+        <strong>
+          {preview
+            ? "Lokale Vorschau. Es werden keine E-Mails verschickt."
+            : "Nur die angezeigten korrigierten Adressen erhalten eine erneute Einladung."}
+        </strong>
+        <p>Alle berechtigten öffentlichen Shops. Weitere Listenfilter gelten hier nicht.</p>
+        <CampaignTemplate
+          model={{
+            ...template,
+            choose(id) {
+              move(0);
+              template.choose(id);
+            },
+          }}
+          locked={busy}
+        />
+        <BatchLimit
+          value={limit}
+          disabled={locked}
+          onChange={(value) => {
+            move(0);
+            changeLimit(value);
+          }}
+        />
+        {!size && <p role="alert">Wähle eine ganze Zahl von 1 bis 100.</p>}
+        {query.isFetching && <p role="status">Adressen werden geprüft …</p>}
+        {query.isError && (
+          <p role="alert">Die Adressvorschau konnte nicht geladen werden. Bitte aktualisieren.</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {results.length > 0 && (
+          <section role="status">
+            <h3 className="font-semibold">Versandstatus</h3>
+            <ul>
+              {results.map((row) => (
+                <li key={row.id}>
+                  {row.name} (#{row.id}) · {labels[row.state]}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {selection && query.isSuccess && !query.isFetching && !rows.length && (
+          <p>Keine korrigierten Adressen für einen erneuten Versand vorhanden.</p>
+        )}
+        {selected.length > 0 && (
+          <section className="space-y-2">
+            <h3 className="font-semibold">
+              Stapel {index + 1} von {pages} · {selected.length} von {rows.length} Shops
+            </h3>
+            <ul className="space-y-2">
+              {selected.map((row) => (
+                <li key={row.id}>
+                  {row.name} (#{row.id})<br />
+                  <strong>{row.recipient}</strong>
+                </li>
+              ))}
+            </ul>
+            {pages > 1 && (
+              <div className="flex flex-wrap gap-2">
+                <DashboardButton disabled={locked || index === 0} onClick={() => move(index - 1)}>
+                  Vorheriger Stapel
+                </DashboardButton>
+                <DashboardButton
+                  disabled={locked || index + 1 >= pages}
+                  onClick={() => move(index + 1)}
+                >
+                  Nächster Stapel
+                </DashboardButton>
+              </div>
+            )}
+            {!preview && (
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  disabled={locked}
+                  onChange={(event) => setConsent(event.target.checked ? selected : null)}
+                />
+                Ich habe die angezeigten Adressen geprüft und bestätige den erneuten Versand an
+                {selected.length === 1 ? "diesen Shop" : "diese " + selected.length + " Shops"}.
+              </label>
+            )}
+          </section>
+        )}
+      </OverlayCard.Body>
+      <OverlayCard.Footer className="flex flex-wrap justify-end gap-2">
+        <DashboardButton
+          disabled={locked}
+          onClick={() => {
+            move(0);
+            setError("");
+            void template.refresh();
+          }}
+        >
+          Aktualisieren
+        </DashboardButton>
+        {!preview && (
+          <DashboardButton
+            variant="primary"
+            disabled={locked || !confirmed}
+            onClick={() => void send()}
+          >
+            Erneut senden
+          </DashboardButton>
+        )}
+        <DashboardButton onClick={close}>Schließen</DashboardButton>
+      </OverlayCard.Footer>
+    </>
   );
 }

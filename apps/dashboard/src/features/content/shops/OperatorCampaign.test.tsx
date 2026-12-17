@@ -251,3 +251,168 @@ it("pins the displayed automatic default by ID when explicitly selected", async 
   );
   expect(api.post).not.toHaveBeenCalled();
 });
+
+const correctedLabel = "Bounce – E-Mail-Adresse korrigiert";
+
+it("offers corrected invitations as a separate campaign without a normal send action", async () => {
+  panel();
+  fireEvent.click(await screen.findByRole("button", { name: correctedLabel }));
+  expect(screen.queryByText("Stapel senden")).toBeNull();
+  expect(screen.queryByText("Nur bestätigte Fehler wiederholen")).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+function correctedPanel(mode: "live" | "preview", getRows: () => Promise<unknown>) {
+  const props = { mode, corrected: true, close: vi.fn() };
+  vi.mocked(api.get).mockImplementation(async (path) => {
+    if (path.endsWith("/templates")) return { saved: "2", templates };
+    if (path === "/admin/operator-campaign") return shops;
+    return getRows();
+  });
+  const client = new QueryClient();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CampaignPanel {...props} />
+    </QueryClientProvider>,
+  );
+  return { ...view, client };
+}
+
+it("keeps an empty corrected selection separate from pending invitations", async () => {
+  correctedPanel("live", async () => []);
+  await screen.findByText(/Keine korrigierten/);
+  expect(screen.queryByText("Stapel senden")).toBeNull();
+  expect(screen.queryByText(/Shop 1/)).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it("does not fall back to normal invitations on a corrected preview error", async () => {
+  correctedPanel("live", async () => {
+    throw new Error("offline");
+  });
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Stapel senden")).toBeNull();
+  expect(screen.queryByText(/Shop 1/)).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+const corrections = [11, 12, 13].map((id) => ({
+  id,
+  name: "Corrected " + id,
+  recipient: "new" + id + "@example.test",
+  confirmation: "signed-" + id,
+}));
+
+it("pages through corrected staging addresses with no confirmation or send action", async () => {
+  correctedPanel("preview", async () => corrections.map((row) => ({ ...row, confirmation: null })));
+  await screen.findByText("new11@example.test");
+  expect(api.get).toHaveBeenCalledWith(
+    "/admin/operator-campaign/corrected?templateId=2&revision=b",
+  );
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "2" } });
+  expect(screen.queryByText("new13@example.test")).toBeNull();
+  fireEvent.click(screen.getByText("Nächster Stapel"));
+  expect(screen.getByText("new13@example.test")).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: /senden/i })).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+const confirmLabel = /Adressen geprüft/;
+const sendLabel = "Erneut senden";
+
+it("requires fresh consent after paging and submits only the displayed signed corrections", async () => {
+  let remaining = corrections;
+  const { client } = correctedPanel("live", async () => remaining);
+  client.setQueryData(["shops-admin", "public", "corrected"], []);
+  vi.mocked(api.post).mockImplementation(async () => {
+    remaining = corrections.slice(0, 2);
+    return { state: "accepted" };
+  });
+  await screen.findByText("new11@example.test");
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "2" } });
+  const send = () => screen.getByRole<HTMLButtonElement>("button", { name: sendLabel });
+  expect(send().disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(confirmLabel));
+  expect(send().disabled).toBe(false);
+  fireEvent.click(screen.getByText("Nächster Stapel"));
+  expect(send().disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(confirmLabel));
+  fireEvent.click(send());
+  await waitFor(() => expect(screen.queryByText("new13@example.test")).toBeNull());
+  expect(api.post).toHaveBeenCalledExactlyOnceWith("/admin/operator-campaign/13?mode=live", {
+    action: "corrected",
+    templateId: 2,
+    revision: "b",
+    confirmation: "signed-13",
+  });
+  expect(client.getQueryState(["shops-admin", "public", "corrected"])?.isInvalidated).toBe(true);
+});
+
+it("clears consent after resizing, invalid limits, refresh and template changes", async () => {
+  const getRows = vi.fn(async () => corrections);
+  correctedPanel("live", getRows);
+  vi.mocked(api.put).mockResolvedValue({ saved: "1" });
+  await screen.findByText("new11@example.test");
+  const agree = () => fireEvent.click(screen.getByLabelText(confirmLabel));
+  const blocked = () =>
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: sendLabel }).disabled).toBe(true);
+  agree();
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "0" } });
+  blocked();
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "2" } });
+  blocked();
+  agree();
+  fireEvent.click(screen.getByText("Aktualisieren"));
+  await waitFor(() => expect(getRows).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>(confirmLabel).disabled).toBe(false),
+  );
+  blocked();
+  agree();
+  choose(/Standardtext/);
+  await waitFor(() =>
+    expect(api.get).toHaveBeenCalledWith(
+      "/admin/operator-campaign/corrected?templateId=1&revision=a",
+    ),
+  );
+  blocked();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it("blocks an unsigned live preview", async () => {
+  correctedPanel("live", async () => [{ ...corrections[0], confirmation: null }]);
+  await screen.findByRole("alert");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: sendLabel }).disabled).toBe(true);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it("stops a stale batch and requires a new review", async () => {
+  correctedPanel("live", async () => corrections);
+  vi.mocked(api.post).mockRejectedValue({ status: 409 });
+  fireEvent.click(await screen.findByLabelText(confirmLabel));
+  fireEvent.click(screen.getByText(sendLabel));
+  await screen.findByRole("alert");
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: sendLabel }).disabled).toBe(true);
+});
+
+it("stops a corrected batch immediately on Escape even during the close animation", async () => {
+  let finish!: () => void;
+  vi.mocked(api.post)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ state: "accepted" });
+        }),
+    )
+    .mockResolvedValue({ state: "accepted" });
+  const { client } = correctedPanel("live", async () => corrections);
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  fireEvent.click(await screen.findByLabelText(confirmLabel));
+  fireEvent.click(screen.getByText(sendLabel));
+  fireEvent.keyDown(window, { key: "Escape" });
+  finish();
+  await waitFor(() => expect(invalidate).toHaveBeenCalled());
+  expect(api.post).toHaveBeenCalledTimes(1);
+});

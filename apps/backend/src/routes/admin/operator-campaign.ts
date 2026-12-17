@@ -9,11 +9,16 @@ import { CACHE_NONE } from "../../lib/cache-control.js";
 import { extractRecipientAddress } from "../../lib/email-address.js";
 import { HttpError, ok } from "../../lib/http.js";
 import { requireAdmin, type AuthVariables } from "../../middleware/auth.js";
+import { listCorrectedInvitations } from "../../repositories/operator-corrections.js";
 import {
   campaignTemplates,
   saveCampaignTemplate,
 } from "../../services/operator-campaign-template.js";
 import { campaign, inviteOperator, reconcileInvitation } from "../../services/operator-mail.js";
+import {
+  correctedConfirmation,
+  notifyCorrectedOperator,
+} from "../../services/operator-notification.js";
 import { operatorError, operatorId } from "../operator.js";
 
 function loopback(value: string) {
@@ -93,8 +98,19 @@ const selection = z
     revision: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
+const previewSelection = selection.extend({
+  templateId: z
+    .string()
+    .regex(/^[1-9]\d{0,9}$/)
+    .transform(Number)
+    .pipe(selection.shape.templateId),
+});
 const action = z.discriminatedUnion("action", [
   selection.extend({ action: z.literal("invite") }),
+  selection.extend({
+    action: z.literal("corrected"),
+    confirmation: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
   selection.extend({ action: z.literal("retry"), at: z.string().datetime() }),
   z
     .object({
@@ -123,6 +139,43 @@ operatorCampaignRoutes.get("/", async (c) => {
   if (currentMode === "preview") return ok(c, await previewShops());
   if (!currentMode) throw new HttpError(403, "Kampagne gesperrt.", "CAMPAIGN_DISABLED");
   return ok(c, await campaign());
+});
+
+operatorCampaignRoutes.get("/corrected", async (c) => {
+  const currentMode = mode(c);
+  if (!currentMode) throw new HttpError(403, "Kampagne gesperrt.", "CAMPAIGN_DISABLED");
+  const input = previewSelection.safeParse(c.req.query());
+  if (!input.success)
+    throw new HttpError(400, "Ungültige Vorlagenauswahl.", "CAMPAIGN_TEMPLATE_INVALID");
+  const { saved, templates } = await campaignTemplates();
+  const selected = templates.find((t) => (saved === null ? t.isDefault : String(t.id) === saved));
+  if (
+    !selected ||
+    selected.id !== input.data.templateId ||
+    selected.revision !== input.data.revision
+  )
+    throw new HttpError(
+      409,
+      "Die Kampagnenvorlage hat sich geändert. Bitte aktualisieren.",
+      "CAMPAIGN_TEMPLATE_STALE",
+    );
+  if (selected.issues.length)
+    throw new HttpError(
+      422,
+      "Vorlage ungeeignet. Prüfe den Editorlink und die Platzhalter.",
+      "CAMPAIGN_TEMPLATE_INVALID",
+    );
+  const rows = await listCorrectedInvitations(db);
+  return ok(
+    c,
+    rows.map((row) => ({
+      id: row.shopId,
+      name: row.name,
+      recipient: row.recipient,
+      confirmation:
+        currentMode === "live" ? correctedConfirmation(c.get("adminId"), row, input.data) : null,
+    })),
+  );
 });
 
 operatorCampaignRoutes.get("/templates", async (c) => {
@@ -157,6 +210,15 @@ operatorCampaignRoutes.post("/:id", async (c) => {
   const input = action.safeParse(await c.req.json().catch(() => null));
   if (!input.success) throw new HttpError(400, "Ungültige Kampagnenaktion.", "CAMPAIGN_ACTION");
   const body = input.data;
+  if (body.action === "corrected") {
+    const { templateId, revision, confirmation } = body;
+    const state = await notifyCorrectedOperator(id, c.get("adminId"), {
+      templateId,
+      revision,
+      confirmation,
+    });
+    return ok(c, { state });
+  }
   if (body.action === "reconcile") {
     if (!(await reconcileInvitation(id, new Date(body.at), body.confirmed === "accepted")))
       throw new HttpError(

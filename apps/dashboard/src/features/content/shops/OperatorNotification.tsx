@@ -81,6 +81,7 @@ function NotificationDialog({ id, close }: { id: number; close: () => void }) {
     retry: false,
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["operator-campaign"] });
+      void client.invalidateQueries({ queryKey: ["shops-admin"] });
     },
   });
   const review = useQuery<Review, ApiRequestError>({

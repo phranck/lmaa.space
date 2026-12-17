@@ -55,8 +55,14 @@ const proxy = drizzle(async (sql, params) => {
       return { rows: [[42]] };
     }
     [sent, state] = params;
-  } else if (sql.startsWith('insert into "operator_mail"')) history.push(params);
-  else throw new Error("Unexpected invitation query");
+  } else if (sql.startsWith('insert into "operator_mail"')) {
+    assert.equal(params[2], "sending");
+    assert.match(params[4], /^[a-f0-9]{64}$/);
+    return { rows: [[history.push(params.slice(0, 3))]] };
+  } else if (sql.startsWith('update "operator_mail"')) {
+    assert.deepEqual(params.slice(1), [42, 1, "sending"]);
+    history[0][2] = params[0];
+  } else throw new Error("Unexpected invitation query");
   return { rows: [] };
 });
 const fixture = Object.assign(proxy, {
