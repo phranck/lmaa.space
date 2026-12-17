@@ -16,6 +16,7 @@ import {
   CheckCircleIcon,
   CircleIcon,
   ClockIcon,
+  ClockCounterClockwiseIcon,
   CoinsIcon,
   CopyIcon,
   EnvelopeOpenIcon,
@@ -68,6 +69,7 @@ import { hasAdminDashboardAccess } from "@/features/auth/dashboard-access.ts";
 import { useUpdateUiPreferences } from "@/features/auth/useUpdateUiPreferences.ts";
 import { useAdminCategories } from "@/features/content/hooks/useAdminCategories.ts";
 import { useContentPages } from "@/features/content/hooks/useAdminContent.ts";
+import { historyLabels } from "@/features/content/shops/history-labels.ts";
 import { useAdminShops } from "@/features/content/shops/hooks/useAdminShops.ts";
 import { useDeadLinkReports } from "@/features/overview/hooks/useDeadLinks.ts";
 import { useReviewJobs } from "@/features/overview/hooks/useReviewJob.ts";
@@ -657,7 +659,7 @@ export function Sidebar({
   onEditProfile,
   bare,
 }: SidebarProps) {
-  const { messages } = useI18n();
+  const { messages, locale } = useI18n();
   const sidebarMessages = messages.layout.sidebar;
   const isAdmin = hasAdminDashboardAccess(role);
   const { user } = useAuth();
@@ -833,6 +835,17 @@ export function Sidebar({
                       />
                     )}
                   </NavLink>
+                  {isAdmin && (
+                    <NavLink to="/shop-history" onClick={onItemClick} className="contents">
+                      {({ isActive }) => (
+                        <DashboardSection.Item
+                          icon={<ClockCounterClockwiseIcon weight="duotone" className="w-4 h-4" />}
+                          label={historyLabels[locale].title}
+                          active={isActive}
+                        />
+                      )}
+                    </NavLink>
+                  )}
                   <NavLink to="/categories" onClick={onItemClick} className="contents">
                     {({ isActive }) => (
                       <DashboardSection.Item

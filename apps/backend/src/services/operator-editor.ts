@@ -34,6 +34,7 @@ import { geocode } from "../lib/geocoding.js";
 import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import { loadShopHeadquartersMap, upsertShopHeadquarters } from "../repositories/headquarters.js";
+import { deletedShopReason } from "../repositories/shop-history.js";
 import { findMatchingDomainAlertRule } from "./domain-alert-rules.js";
 import { authorized, digest, stageContact, type Tx } from "./operator-access.js";
 import { compactLogo } from "./operator-logo.js";
@@ -259,6 +260,7 @@ async function checkDomain(tx: Tx, shop: Shop, url: string) {
         ilike(submissions.shopUrl, pattern),
       ),
     );
+  if (await deletedShopReason(url, tx)) throw conflict();
   if ([...others, ...suggestions].some((row) => parse(row.url).domain === domain)) throw conflict();
 }
 async function resolveAddress(hq: z.infer<typeof address>) {

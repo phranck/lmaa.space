@@ -70,6 +70,8 @@ const row = () =>
 // Drizzle generates the real statements, with only the in-memory rows below
 // available to them. Serialize transactions and discard all writes on error.
 const mock = drizzle(async (q, p) => {
+  if (q.includes('from "shop_deletions"'))
+    return { rows: p[0] === "blocked.test/path" ? [["removed"]] : [] };
   if (q.endsWith("for update")) return { rows: [row()] };
   if (q.startsWith('insert into "rate_limit_entries"')) {
     const count = buckets.get(p[0]) ?? 0;
@@ -553,4 +555,10 @@ it("keeps unchanged legacy descriptions and accepts basic Markdown replacements"
   const description =
     "**Fett** __fett__ *kursiv* _kursiv_ ++Text++\nZeile\n\n- A\n- B\n\n1. Eins\n2. Zwei";
   expect((await save(other.revision, { description })).description).toBe(description);
+});
+it("rejects changing the URL to a permanently deleted shop", async () => {
+  await expect(
+    save((await read()).revision, { url: "https://www.blocked.test/path/" }),
+  ).rejects.toMatchObject({ code: "DOMAIN_CONFLICT" });
+  expect(state).toEqual(fixture());
 });

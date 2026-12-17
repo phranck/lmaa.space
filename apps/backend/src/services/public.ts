@@ -49,6 +49,7 @@ import {
   searchPublicShops,
   setShopLikeState,
 } from "../repositories/public.js";
+import { deletedShopReason } from "../repositories/shop-history.js";
 import { findPublicShopBySlug } from "../repositories/shop-slugs.js";
 import { findMatchingDomainAlertRule } from "./domain-alert-rules.js";
 
@@ -65,32 +66,7 @@ export function normalizeShopHostname(url: string): string | null {
   return getDomain(input) ?? null;
 }
 
-/**
- * Canonicalizes a user-submitted shop URL before validation and persistence.
- *
- * Removes campaign/tracking query strings, fragments, a leading `www.` host
- * prefix, and trailing slashes. Bare hostnames are treated as HTTPS URLs.
- *
- * @param urlRaw - Raw URL string from form input.
- * @returns Canonical absolute URL, or `null` when the input cannot be parsed.
- */
-export function normalizeSubmittedShopUrl(urlRaw: string): string | null {
-  const trimmed = urlRaw.trim();
-  if (!trimmed) return null;
-
-  try {
-    const parsed = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-
-    const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
-    const port = parsed.port ? `:${parsed.port}` : "";
-    const pathname = parsed.pathname.replace(/\/+$/, "");
-
-    return `${parsed.protocol}//${hostname}${port}${pathname}`;
-  } catch {
-    return null;
-  }
-}
+export { normalizeSubmittedShopUrl } from "../lib/submitted-shop-url.js";
 
 /**
  * One-way HMAC-SHA256 hash of an IP address using the configured `IP_HASH_SALT`.
@@ -313,6 +289,12 @@ export async function validateShopUrl(urlRaw: string | undefined) {
   }
 
   const domainAlertRule = await findMatchingDomainAlertRule(url, domain);
+  // A deletion atomically replaces a shop with its block. Read in that order
+  // so a commit between the queries cannot make both records appear absent.
+  const match = domainAlertRule ? null : await findShopByDomain(domain);
+  const reason = await deletedShopReason(url);
+  if (reason) return { status: "blocked" as const, messageMarkdown: reason };
+
   if (domainAlertRule) {
     return {
       status: "blocked" as const,
@@ -320,7 +302,6 @@ export async function validateShopUrl(urlRaw: string | undefined) {
     };
   }
 
-  const match = await findShopByDomain(domain);
   if (match) {
     if (match.visibility === "rejected") {
       const rejectionUrl = match.rejectionToken ? `/rejected/${match.rejectionToken}` : null;

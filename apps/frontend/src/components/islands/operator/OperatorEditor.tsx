@@ -12,6 +12,7 @@ import { SUPPORT_PROMPT_STORAGE_KEY } from "@/lib/support-prompt-store";
 
 import {
   changes,
+  downloadShopData,
   draftOf,
   operator,
   OperatorError,
@@ -43,6 +44,11 @@ interface Session {
   categories: CategoryOption[];
 }
 const unavailable = "Der Shop-Zugang ist derzeit nicht erreichbar. Bitte versuche es erneut.";
+const deletionRecord =
+  "Ein Sperrvermerk bleibt dauerhaft gespeichert, damit der Shop nicht erneut eingereicht werden kann. " +
+  "Er enthält die Shop-ID, den Shopnamen, die zuletzt von der Redaktion bestätigte URL in normalisierter Form und ihren Vergleichsschlüssel. " +
+  "Auch Art und Zeitpunkt der Löschung sowie der öffentliche Grund bleiben gespeichert. " +
+  "Der Sperrvermerk enthält keine Kontaktadresse. Bei einer erneuten Einreichung erscheint nur der Hinweis „Dieser Shop wurde auf Wunsch des Shopbetreibers entfernt.“";
 
 // Keep DOM and tab order intact across breakpoints. Each card contributes its
 // own height only to the cards below it in the same column.
@@ -254,6 +260,30 @@ export default function OperatorEditor({ id }: { id: number }) {
     restoreFocus.current = true;
     setStage("edit");
   }
+  function download() {
+    if (!session || busy) return;
+    void run(async () => {
+      try {
+        await downloadShopData(id);
+        setNotice("Der Download deiner gespeicherten Shopdaten wurde gestartet.");
+      } catch (reason) {
+        if (reason instanceof OperatorError) {
+          if (reason.status === 401) {
+            setChallenge("");
+            expired();
+            return;
+          }
+          throw reason;
+        }
+        setError("Die ZIP-Datei konnte nicht erstellt werden. Bitte versuche es erneut.");
+      }
+    });
+  }
+  const downloadButton = (
+    <button type="button" className={sessionAction} disabled={busy} onClick={download}>
+      Shopdaten herunterladen (ZIP)
+    </button>
+  );
   function deletion(code?: string) {
     if (!session || busy) return;
     const { revision } = session.base;
@@ -280,7 +310,9 @@ export default function OperatorEditor({ id }: { id: number }) {
         setPreview(null);
         setStage("deleted");
         setNotice(
-          "Dein Eintrag und alle zugehörigen Daten im aktiven Verzeichnis wurden dauerhaft gelöscht. Sicherungskopien und bereits verschickte Nachrichten sind davon ausgenommen.",
+          "Dein Eintrag wurde dauerhaft gelöscht. " +
+            deletionRecord +
+            " Sicherungskopien und bereits verschickte Nachrichten sind davon ausgenommen.",
         );
         if (!forgetShop(id, session.base.slug))
           setError("Lokale Merker in diesem Browser konnten nicht vollständig entfernt werden.");
@@ -503,12 +535,19 @@ export default function OperatorEditor({ id }: { id: number }) {
             Shop „{session.base.name}“ endgültig löschen?
           </h2>
           <NoticeCard inset>
-            Wir löschen den Eintrag für {session.base.url} und alle zugehörigen Daten im aktiven
-            Verzeichnis von lmaa.space. Dazu gehören Kontaktdaten, Logo, Änderungsverlauf und ein
-            eindeutig zugeordneter Shopvorschlag samt Prüfdaten. Das lässt sich nicht rückgängig
-            machen. Alle Sitzungen enden. Sicherungskopien und bereits verschickte Nachrichten sind
-            davon ausgenommen.
+            Wir löschen den Eintrag für {session.base.url} dauerhaft. Das lässt sich nicht
+            rückgängig machen. Alle Sitzungen enden. {deletionRecord} Sicherungskopien und bereits
+            verschickte Nachrichten sind davon ausgenommen.
           </NoticeCard>
+          {!challenge && (
+            <div className="grid gap-2 sm:justify-items-start">
+              <p>
+                Du kannst deine gespeicherten Shopdaten vor dem Löschen herunterladen oder diesen
+                Schritt überspringen.
+              </p>
+              {downloadButton}
+            </div>
+          )}
           <p>Zur Sicherheit brauchst du einen neuen Löschcode für {session.base.contactEmail}.</p>
           <form
             className="grid gap-4"
@@ -579,6 +618,7 @@ export default function OperatorEditor({ id }: { id: number }) {
       {stage === "edit" && session && (
         <>
           <div className="flex flex-col gap-3 min-[440px]:flex-row min-[440px]:flex-wrap min-[440px]:justify-between">
+            {downloadButton}
             <a
               href={shopDetailPath(session.base.slug)}
               className={sessionAction}

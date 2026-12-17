@@ -197,13 +197,18 @@ describe("deleteManagedAdminShop", () => {
 
     const result = await deleteManagedAdminShop(1, {
       mode: "delete",
+      notes: "internal",
+      publicReason: "public",
       reason: null,
       wasReported: false,
       adminId: null,
     });
 
     expect(result).toEqual({ ok: true, message: "Shop permanently deleted" });
-    expect(repoMocks.permanentlyDeleteAdminShop).toHaveBeenCalledWith(1);
+    expect(repoMocks.permanentlyDeleteAdminShop).toHaveBeenCalledWith(1, {
+      notes: "internal",
+      publicReason: "public",
+    });
     expect(repoMocks.markAdminShopDeleted).not.toHaveBeenCalled();
   });
 

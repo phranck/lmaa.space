@@ -58,6 +58,38 @@ function display(field: string, value: unknown, categories: Props["categories"])
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+export function OperatorChanges({
+  changes,
+  categories,
+}: {
+  changes: Save["changes"];
+  categories: Props["categories"];
+}) {
+  return (
+    <>
+      {Object.entries(changes).map(([field, { before, after }]) => (
+        <div key={field} className="mt-2 border-t border-[var(--ds-border)] pt-2">
+          <strong>{labels[field] ?? field}</strong>
+          {field === "logo" ? (
+            <p>{after ? (before ? "Logo ersetzt" : "Logo hinzugefügt") : "Logo entfernt"}</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 whitespace-pre-wrap break-words">
+              <p>
+                <span className="block text-[var(--ds-text-muted)]">Vorher</span>
+                {display(field, before, categories)}
+              </p>
+              <p>
+                <span className="block text-[var(--ds-text-muted)]">Nachher</span>
+                {display(field, after, categories)}
+              </p>
+            </div>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function OperatorHistory({ id, categories }: Props) {
   const { locale } = useI18n();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
@@ -67,6 +99,7 @@ export function OperatorHistory({ id, categories }: Props) {
     enabled: !!trigger,
     retry: false,
     staleTime: 0,
+    gcTime: 0,
   });
   function close() {
     setTrigger(null);
@@ -108,31 +141,7 @@ export function OperatorHistory({ id, categories }: Props) {
                         {formatDateTime(save.createdAt, locale)}
                       </time>
                     </h3>
-                    {Object.entries(save.changes).map(([field, { before, after }]) => (
-                      <div key={field} className="mt-2 border-t border-[var(--ds-border)] pt-2">
-                        <strong>{labels[field] ?? field}</strong>
-                        {field === "logo" ? (
-                          <p>
-                            {after
-                              ? before
-                                ? "Logo ersetzt"
-                                : "Logo hinzugefügt"
-                              : "Logo entfernt"}
-                          </p>
-                        ) : (
-                          <div className="grid grid-cols-2 gap-3 whitespace-pre-wrap break-words">
-                            <p>
-                              <span className="block text-[var(--ds-text-muted)]">Vorher</span>
-                              {display(field, before, categories)}
-                            </p>
-                            <p>
-                              <span className="block text-[var(--ds-text-muted)]">Nachher</span>
-                              {display(field, after, categories)}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                    <OperatorChanges changes={save.changes} categories={categories} />
                   </section>
                 ))
               )}

@@ -1,6 +1,6 @@
 import { randomInt, timingSafeEqual } from "node:crypto";
 
-import { and, eq, gt, inArray, lt, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 
 import { isActiveReviewJobState } from "@lmaa/shared";
 
@@ -20,6 +20,7 @@ import {
   type Shop,
 } from "../db/schema.js";
 import { HttpError } from "../lib/http.js";
+import { recordShopDeletion } from "../repositories/shop-history.js";
 import { authorized, digest, secret, type Tx } from "./operator-access.js";
 import { repeatKind, testKind, staleAfter } from "./operator-dispatch.js";
 import { checkRevision, snapshot, takeEditorQuota } from "./operator-editor.js";
@@ -41,7 +42,8 @@ async function ensureUnambiguous(tx: Tx, shop: Shop) {
   const history = await tx
     .select({ changes: operatorHistory.changes })
     .from(operatorHistory)
-    .where(eq(operatorHistory.shopId, shop.id));
+    .where(eq(operatorHistory.shopId, shop.id))
+    .orderBy(desc(operatorHistory.id));
   for (const { changes } of history) {
     for (const url of [changes.url?.before, changes.url?.after])
       if (typeof url === "string") urls.add(url);
@@ -105,6 +107,17 @@ async function ensureUnambiguous(tx: Tx, shop: Shop) {
     .where(matches(sql`${formSubmissions.data}->>'shopUrl'`))
     .limit(1);
   if (copy) throw manualReview();
+
+  // Only reverse uninterrupted operator changes. A different "after"
+  // means the editorial team assigned a new address in between.
+  let verifiedUrl = shop.url;
+  for (const { changes } of history) {
+    if (!changes.url) continue;
+    if (changes.url.after !== verifiedUrl) break;
+    if (typeof changes.url.before !== "string") throw manualReview();
+    verifiedUrl = changes.url.before;
+  }
+  return verifiedUrl;
 }
 
 // The shop lock serializes new invitations and new reminder inserts. Lock
@@ -155,12 +168,12 @@ async function deletionContext(tx: Tx, id: number, session: string, revision: st
     );
   await ensureIdle(tx, id);
   checkRevision(revision, (await snapshot(tx, shop)).revision);
-  await ensureUnambiguous(tx, shop);
+  const verifiedUrl = await ensureUnambiguous(tx, shop);
   const binding = digest(
     JSON.stringify(["delete", id, session, shop.contactEmail, shop.submissionId, revision]),
   );
   const scope = and(eq(access.shopId, id), eq(access.kind, "code"), eq(access.binding, binding));
-  return { shop, binding, scope };
+  return { shop, binding, scope, verifiedUrl };
 }
 
 export async function requestDeletion(id: number, session: string, revision: string) {
@@ -228,7 +241,7 @@ export async function confirmDeletion(
   input: { revision: string; challenge: string; code: string },
 ) {
   const deleted = await db.transaction(async (tx) => {
-    const { shop, scope } = await deletionContext(tx, id, session, input.revision);
+    const { shop, scope, verifiedUrl } = await deletionContext(tx, id, session, input.revision);
     const [row] = await tx
       .update(access)
       .set({ attempts: sql`${access.attempts}+1` })
@@ -236,6 +249,7 @@ export async function confirmDeletion(
       .returning({ digest: access.digest });
     const expected = digest("delete:" + input.challenge + input.code);
     if (!row || !timingSafeEqual(Buffer.from(row.digest), Buffer.from(expected))) return false;
+    await recordShopDeletion(tx, { ...shop, url: verifiedUrl }, { type: "self" });
     await eraseShop(tx, shop);
     return true;
   });

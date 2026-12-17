@@ -179,7 +179,62 @@ export const ogImageUpdateSchema = z.object({
  * Shop delete payload contract for admin DELETE routes.
  */
 export const shopDeleteBodySchema = z.object({
+  notes: z.string().trim().max(2000).nullish(),
+  publicReason: z.string().trim().max(2000).nullish(),
   reason: z.string().max(2000).optional().nullable(),
   wasReported: z.boolean().optional().default(false),
   mode: z.enum(["delete", "mark_deleted"]).optional().default("mark_deleted"),
 });
+
+export const shopHistoryQuerySchema = z
+  .object({
+    type: z.enum(["edit", "editorial", "self"]).optional(),
+    page: z.coerce.number().int().min(1).max(2147483647).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .strict();
+export type ShopHistoryQuery = z.infer<typeof shopHistoryQuerySchema>;
+export interface ShopHistoryItem {
+  id: string;
+  type: NonNullable<ShopHistoryQuery["type"]>;
+  createdAt: string;
+  shopId: number;
+  shopName: string;
+  url: string;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  notes: string | null;
+  publicReason: string | null;
+  changes: Record<string, { before: unknown; after: unknown }>;
+}
+
+// Detect literal, URL-escaped and HTML-encoded addresses without retaining
+// the decoded input. Never trust a browser-side check alone.
+export function containsDeletionEmail(value: string | null | undefined): boolean {
+  if (!value) return false;
+  let text = value;
+  for (let i = 0; i < 4; i++) {
+    const decoded = text
+      .replace(/(?:%[a-f0-9]{2})+/gi, (part) => {
+        try {
+          return decodeURIComponent(part);
+        } catch {
+          // A malformed byte must not hide an adjacent escaped separator.
+          return part.replace(/%([a-f0-9]{2})/gi, (_, hex) =>
+            String.fromCharCode(Number.parseInt(hex, 16)),
+          );
+        }
+      })
+      .replace(/&(?:commat;|#(?:0*64|x0*40);?)/gi, "@")
+      .replace(/&(?:period;|#(?:0*46|x0*2e);?)/gi, ".")
+      .normalize("NFKC");
+    if (decoded === text) break;
+    text = decoded;
+  }
+  // Require a mailbox ending directly before the separator and a dotted
+  // domain after it. A leading @ in a handle or path has no mailbox.
+  return /[\p{L}\p{M}\p{N}!#$%&'*+=?^_`{|}~"-]@[\p{L}\p{M}\p{N}-]+[.。][\p{L}\p{N}]/u.test(text);
+}
+
+export const deletionEmailMessage =
+  "Bitte entferne E-Mail-Adressen aus den internen Notizen und dem öffentlichen Löschgrund.";

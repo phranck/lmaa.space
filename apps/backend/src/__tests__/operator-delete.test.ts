@@ -55,6 +55,7 @@ const initial = () => ({
     updatedAt: "2026-01-01T00:00:00",
     socialMedia: [],
   },
+  deletions: [] as unknown[][],
   erased: [] as string[],
   credential: null as null | { binding: string; digest: string; expires: string; attempts: number },
   blocked: "",
@@ -72,6 +73,10 @@ const mode = env.NODE_ENV;
 const columns = Object.keys(getTableColumns(shops));
 // Drizzle emits real predicates. Only these in-memory fixture rows can be read or changed.
 const mock = drizzle(async (q, p) => {
+  if (q.startsWith('insert into "shop_deletions"')) {
+    state.deletions.push(p);
+    return { rows: [] };
+  }
   if (q.startsWith('insert into "rate_limit_entries"')) {
     const [key, count, until, now] = p;
     const prev = state.buckets.get(key);
@@ -262,6 +267,7 @@ it("separates login and deletion, binds the session and commits five failed atte
   expect((await post("delete", { ...body, challenge: "c".repeat(64) })).status).toBe(422);
   for (let n = 0; n < 4; n++)
     expect((await post("delete", { ...body, code: "12345678" })).status).toBe(422);
+  expect(state.deletions).toEqual([]);
   expect(state.credential?.attempts).toBe(5);
   expect((await post("delete", body)).status).toBe(422);
   expect(state.erased).toEqual([]);
@@ -319,6 +325,7 @@ it("rolls back a late failure and consumes once across concurrent requests", asy
   expect(failed.status).toBe(500);
   expect(await failed.text()).not.toContain("private");
   expect(state.erased).toEqual([]);
+  expect(state.deletions).toEqual([]);
   expect(state.buckets.size).toBe(2);
   state.blocked = "";
   state.buckets.set("operator:cooldown:2", { count: 1, until: "" });
@@ -327,6 +334,9 @@ it("rolls back a late failure and consumes once across concurrent requests", asy
   expect(success.headers.getSetCookie().filter((c) => c.includes("Max-Age=0"))).toHaveLength(2);
   expect(repeat.status).toBe(401);
   expect(state.erased).toEqual(["submissions", "shops"]);
+  expect(state.deletions).toHaveLength(1);
+  expect(state.deletions[0]).toContain("self");
+  expect(state.deletions[0]).toContain("Dieser Shop wurde auf Wunsch des Shopbetreibers entfernt.");
   await post("request", {});
   await post("verify", {});
   expect([...state.buckets.keys()].filter((k) => !k.includes(":ip:"))).toEqual([
@@ -422,3 +432,24 @@ it.each(["notification-repeat", "notification-test"])(
     expect((await post("delete", body)).status).toBe(200);
   },
 );
+it("blocks only the last editorial address across a contiguous operator URL chain", async () => {
+  state.history = [
+    [{ url: { before: "https://intermediate.test", after: state.shop.url } }],
+    [{ name: { before: "A", after: "B" } }],
+    [{ url: { before: "https://old.test", after: "https://intermediate.test" } }],
+    [{ url: { before: "https://unrelated.test", after: "https://obsolete.test" } }],
+  ];
+  expect((await post("delete", await issue())).status).toBe(200);
+  expect(state.deletions[0]).toContain("old.test");
+  expect(state.deletions[0]).not.toContain(state.shop.url);
+});
+it("completes self deletion without retaining addresses embedded in name, path or query", async () => {
+  state.shop.name = "hidden@example.test";
+  state.shop.url = "https://shop.test/hidden%40example.test?email=hidden@example.test";
+  revision = (
+    await (await app.request("/1", { headers: { cookie: "operator_session_1=" + token } })).json()
+  ).data.revision;
+  expect((await post("delete", await issue())).status).toBe(200);
+  expect(state.deletions).toHaveLength(1);
+  expect(JSON.stringify(state.deletions)).not.toMatch(/hidden|@/);
+});

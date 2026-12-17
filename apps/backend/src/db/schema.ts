@@ -1787,3 +1787,25 @@ export const operatorHistory = pgTable(
   },
   (t) => [index("operator_history_shop").on(t.shopId, t.id)],
 );
+
+// No foreign key to shops: this entry must survive the deletion it documents.
+export const shopDeletions = pgTable(
+  "shop_deletions",
+  {
+    shopId: integer("shop_id").primaryKey(),
+    type: text("type").$type<"editorial" | "self">().notNull(),
+    shopName: text("shop_name").notNull(),
+    url: text("url").notNull(),
+    urlKey: text("url_key").notNull(),
+    submittedAt: timestamp("submitted_at"),
+    approvedAt: timestamp("approved_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    notes: text("notes"),
+    publicReason: text("public_reason").notNull(),
+  },
+  (t) => [
+    index("shop_deletions_url").using("hash", t.urlKey),
+    index("shop_deletions_date").on(t.createdAt, t.shopId),
+    check("shop_deletions_type", sql`${t.type} IN ('editorial', 'self')`),
+  ],
+);

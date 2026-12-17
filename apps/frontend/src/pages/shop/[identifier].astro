@@ -2,15 +2,22 @@
 import {
   ArrowLeftIcon,
   ArrowSquareOutIcon,
+  CalendarBlankIcon,
   CreditCardIcon,
   HeartIcon,
   MapPinIcon,
   PackageIcon,
+  PencilSimpleIcon,
   ShareNetworkIcon,
   StorefrontIcon,
 } from "@phosphor-icons/react";
 
-import { SHOP_SLUG_MAX_LENGTH, SHOP_SLUG_PATTERN, countryName, type Shop } from "@lmaa/shared";
+import {
+  SHOP_SLUG_MAX_LENGTH,
+  SHOP_SLUG_PATTERN,
+  countryName,
+  type PublicShopDetail,
+} from "@lmaa/shared";
 import { PaymentMethodIcons, SocialMediaIcons } from "@lmaa/ui";
 import { ShopLocationMap } from "@lmaa/ui/shop-location-map";
 
@@ -23,6 +30,7 @@ import { getFavicons } from "@/lib/favicons";
 import { stripMarkdown } from "@/lib/markdown";
 import { renderMarkdownSSR } from "@/lib/markdown-ssr";
 import { shopDomain, shopRefUrl } from "@/lib/shop";
+import { shopDate } from "@/lib/shop-date";
 import { renderShopDescription, withoutUnderline } from "@/lib/shop-description";
 import { canonicalShopRedirectPath, shopDetailPath } from "@/lib/shop-detail-path";
 import { slugToTitle } from "@/lib/slug";
@@ -45,13 +53,13 @@ const fromSlug = Astro.url.searchParams.get("slug");
 const fromQuery = Astro.url.searchParams.get("q");
 
 // Fetch shop + category image in parallel when navigating from a category page
-const shopPromise = apiGet<Shop>(`/shops/${identifier}`);
+const shopPromise = apiGet<PublicShopDetail>(`/shops/${identifier}`);
 const categoryFromSlugPromise =
   from === "category" && fromSlug
     ? apiGet<{ imageUrl?: string | null }>(`/categories/${fromSlug}`).catch(() => null)
     : Promise.resolve(null);
 
-let shop: Shop;
+let shop: PublicShopDetail;
 try {
   [shop] = await Promise.all([shopPromise, categoryFromSlugPromise]);
 } catch {
@@ -66,6 +74,8 @@ if (redirectPath) {
 }
 
 const shopPath = shopDetailPath(shop.slug);
+const caption = shopDate(shop);
+const DateIcon = shop.operatorUpdatedAt ? PencilSimpleIcon : CalendarBlankIcon;
 const domain = shopDomain(shop.url);
 const visitUrl = shopRefUrl(shop.url);
 // Preserve the existing safe editorial renderer for richer legacy Markdown.
@@ -273,10 +283,10 @@ const metaDescription = shop.description
             </a>
             <SocialMediaIcons socialMedia={shop.socialMedia} favicons={favicons} />
           </div>
-          <div class="flex items-stretch gap-3 shrink-0">
-            {hasHq && (
-              <Fragment>
-                <address class="hidden sm:block text-sm text-[var(--ds-text-muted)] not-italic leading-relaxed text-right">
+          <div class="contents sm:flex sm:items-stretch sm:gap-3 sm:shrink-0">
+            <div class="order-last w-full text-right sm:order-none sm:w-auto sm:self-center">
+              {hasHq && (
+                <address class="hidden sm:block text-sm text-[var(--ds-text-muted)] not-italic leading-relaxed mb-2">
                   {hqParts.map((part, i) => (
                     <Fragment>
                       {i > 0 && <br />}
@@ -284,9 +294,27 @@ const metaDescription = shop.description
                     </Fragment>
                   ))}
                 </address>
-                <div class="hidden sm:block w-px bg-[var(--ds-border)]" aria-hidden="true" />
-              </Fragment>
-            )}
+              )}
+              <p class="text-xs text-[var(--ds-text-muted)]">
+                <span class="sr-only">{caption.label}</span>
+                <span
+                  class="group relative inline-flex align-middle cursor-help"
+                  aria-hidden="true"
+                >
+                  <DateIcon weight="duotone" className="size-3.5" />
+                  <span
+                    role="tooltip"
+                    class="absolute bottom-full right-0 z-10 hidden w-max max-w-[min(18rem,calc(100vw-7rem))] pb-1.5 group-hover:block"
+                  >
+                    <span class="block rounded-lg bg-[var(--ds-text)] px-2 py-1 text-center text-[var(--ds-bg)]">
+                      {caption.label} {caption.date}
+                    </span>
+                  </span>
+                </span>{" "}
+                <time datetime={caption.timestamp}>{caption.date}</time>
+              </p>
+            </div>
+            <div class="hidden sm:block w-px bg-[var(--ds-border)]" aria-hidden="true" />
             <div class="flex flex-col items-center gap-1">
               {/* The count belongs inside the button rather than beside it: it
                   is what this button is about, and a figure floating next to a

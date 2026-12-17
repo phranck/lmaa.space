@@ -51,6 +51,7 @@ const appSettingsMocks = vi.hoisted(() => ({
   getSetting: vi.fn(),
 }));
 
+vi.mock("../repositories/shop-history.js", () => ({ deletedShopReason: async () => null }));
 vi.mock("../repositories/public.js", () => publicRepoMocks);
 vi.mock("../repositories/public-filtered.js", () => filteredRepoMocks);
 vi.mock("../repositories/headquarters.js", () => headquartersMocks);

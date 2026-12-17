@@ -30,32 +30,3 @@ export function useDismissDeadLink() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["dead-link-reports"] }),
   });
 }
-
-/**
- * Deletes/soft-deletes shops directly from the dead-link report workflow.
- *
- * @returns React Query mutation.
- */
-export function useDeleteShopFromDeadLinks() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      shopId,
-      reason,
-      mode,
-    }: {
-      shopId: number;
-      reason?: string;
-      mode?: "mark_deleted" | "delete";
-    }) =>
-      api.delete(`/admin/shops/${shopId}`, {
-        wasReported: true,
-        reason: reason ?? null,
-        mode: mode ?? "mark_deleted",
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["dead-link-reports"] });
-      qc.invalidateQueries({ queryKey: ["shops-admin"] });
-    },
-  });
-}
