@@ -106,6 +106,9 @@ it("pairs the public shop link with an equally styled logout button and protects
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   expect(link.nextElementSibling).toBe(logout);
+  expect(link.previousElementSibling).toBe(screen.getByRole("button", { name: downloadLabel }));
+  expect(link.parentElement?.className).not.toContain("justify-between");
+  expect(logout.classList.contains("min-[440px]:ml-auto")).toBe(true);
   expect(logout.getAttribute("type")).toBe("button");
   for (const action of [link, logout]) {
     expect(action.classList.contains("border")).toBe(true);

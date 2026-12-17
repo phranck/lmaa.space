@@ -1,0 +1,146 @@
+.operator-cards {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Equal order within a pair puts the left card first in the single-column view. */
+.archive-stack {
+  display: contents;
+}
+.archive-stack > :nth-child(2) {
+  order: 2;
+}
+.archive-stack > :nth-child(3) {
+  order: 3;
+}
+.archive-stack > :nth-child(4) {
+  order: 4;
+}
+
+@container (min-width: 37.75rem) {
+  .archive-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--operator-gap);
+  }
+}
+
+.operator-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+  font: 500 1.125rem / 1.75rem var(--ds-font-serif);
+}
+
+.operator-header svg {
+  color: var(--ds-text-muted);
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+.operator-card .operator-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  container-type: inline-size;
+  gap: 1rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.operator-card .operator-body > div {
+  padding-inline: var(--radius-control);
+  grid-column: 1 / -1;
+}
+
+@container (min-width: 21rem) {
+  .operator-card .operator-body > .archive-half {
+    grid-column: auto;
+  }
+}
+
+.operator-card dt {
+  margin-bottom: 0.375rem;
+  font-weight: 500;
+}
+
+.operator-card dd {
+  white-space: pre-wrap;
+  color: var(--ds-text-muted);
+}
+
+.archive-logo {
+  display: block;
+  max-width: min(100%, 6rem);
+  max-height: 6rem;
+  border-radius: var(--radius-control);
+}
+
+.archive-profiles,
+.archive-regions,
+.archive-payments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.operator-card .archive-profiles {
+  display: grid;
+  gap: 1rem;
+}
+
+.operator-card .archive-profiles li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.operator-card .archive-profiles li span:first-of-type {
+  color: var(--ds-text);
+  font-weight: 500;
+}
+
+.operator-card .archive-profiles li span:last-child {
+  grid-column: 2;
+}
+
+.operator-card .archive-regions,
+.archive-payments {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.75rem), 1fr));
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+  color: var(--ds-accent-text);
+  text-align: center;
+}
+
+.operator-card .archive-regions li,
+.archive-payments li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.operator-card .archive-regions span,
+.archive-payments li > span {
+  display: grid;
+  place-items: center;
+  height: 2.25rem;
+  font-size: 1.875rem;
+  line-height: 1;
+}
+
+.archive-payments img {
+  width: 50px;
+  height: 33px;
+  object-fit: contain;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: 0.25rem;
+  box-shadow: var(--ds-shadow-sm);
+}

@@ -1,0 +1,152 @@
+:root {
+  /* How far a card on the public pages holds its contents from its own edge.
+     Equal on all four sides, and stated here rather than at each card, so a
+     support prompt standing between cards takes the same measure and the
+     nested radius below derives from one number. */
+  --public-card-padding: 15px;
+
+  /* The radius those cards carry, and the radius of anything sitting at their
+     content edge. A nested corner is the outer radius less the distance to it,
+     clamped at zero. */
+  --public-card-radius: 1rem;
+  --public-card-radius-inner: max(
+    calc(var(--public-card-radius) - var(--public-card-padding)),
+    0px
+  );
+
+  /* The colours the three brand lockups carry, read off the files in
+     `src/assets/brands` rather than chosen here. They stand for somebody else's
+     mark, so they are recorded rather than designed, and a card tints itself
+     from whichever one its route names. */
+  --brand-sepa: #2350a9;
+  --brand-paypal: #003087;
+  --brand-github: #000000;
+
+  --accent-base: var(--ds-accent);
+  --accent-hover: var(--ds-accent-hover);
+  --accent-active: var(--ds-accent-active);
+  --accent-text: var(--ds-accent-fg);
+
+  /* ── THEMES ─────────────────────────────────────────────────
+     The public site has two themes, drawn from the new wordmark: Papier, the
+     light one, stated here on the root, and Salon, the dark one, under
+     `html.dark` below, which is the class UnoCSS's dark variant reads. Both
+     state the semantic roles of the shared token file for this site alone.
+     The dashboard imports that file without this one and keeps its own dark
+     values, so nothing here reaches it.
+
+     Every text and control pair is held to WCAG AA in both themes by
+     `theme-contrast.test.ts`, which reads this file. */
+  color-scheme: light;
+
+  /* The two colors the themes trade between them: the paper of the light
+     header and of the type on the light theme's actions, which is the type of
+     the dark one, and the ink of the light theme's actions, which is the type
+     on the dark theme's gold ones. */
+  --ds-color-paper: #f4efe6;
+  --ds-color-ink: #0f0f0f;
+
+  /* Papier: surfaces. The page is lighter and less yellow than paper, so the
+     header, which keeps the paper, stands apart from it. A card is a step
+     lighter than the page, a raised or inset surface a step darker. */
+  --ds-bg: #f8f6f2;
+  --ds-surface: #fdfcfa;
+  --ds-bg-elevated: #efe8dc;
+  --ds-surface-inset: #ebe4d7;
+  --ds-surface-alt: var(--ds-surface-inset);
+  --ds-border: #e0d7c6;
+  --ds-border-subtle: #e8e0d1;
+  /* Dark enough for a field's edge to reach 3:1 on every surface, which is
+     what a control's boundary needs. */
+  --ds-border-strong: #857a6b;
+
+  /* Papier: type. Warm greys in the hue of the paper. */
+  --ds-text: #1a1814;
+  --ds-text-muted: #5f594f;
+  --ds-text-subtle: #6a6358;
+  --ds-text-placeholder: #776f63;
+  --ds-text-inverse: var(--ds-surface);
+  --ds-control-hover-bg: color-mix(in srgb, var(--ds-text) 6%, transparent);
+
+  /* Papier: the gold is kept for marks and details. Links, chips and the
+     focus ring take the dark step of it, because the gold itself measures
+     about 1.9:1 on paper. Actions are ink with paper type. */
+  --ds-accent-text: var(--ds-color-brand-800);
+  --ds-focus-ring: var(--ds-accent-text);
+  --ds-btn-filled-bg: var(--ds-color-ink);
+  --ds-btn-filled-hover: #2b2722;
+  --ds-btn-filled-fg: var(--ds-color-paper);
+
+  /* Papier: the header is paper under its blur, a step darker than the page.
+     The browser paints its own bar around the page in the same color, which
+     the head script reads from `--ds-theme-color` into the `theme-color` meta
+     element, so the color is stated here and nowhere else. Its icon is an ink
+     tile like the actions, with the llama's head in gold. */
+  --ds-theme-color: var(--ds-color-paper);
+  --ds-header-bg: color-mix(in srgb, var(--ds-theme-color) 92%, transparent);
+  --ds-header-mark: var(--ds-color-ink);
+  --ds-header-mark-head: var(--ds-accent);
+
+  /* Papier: the outlined controls in the header, the support button and the
+     theme switch, are drawn in ink. */
+  --ds-header-control-text: var(--ds-text);
+  --ds-header-control-border: color-mix(in srgb, var(--ds-text) 35%, transparent);
+  --ds-header-control-hover-bg: var(--ds-control-hover-bg);
+
+  /* Papier: a band across the page that sets an invitation off from it, such
+     as the home page's call to suggest a shop, takes the accent's wash. */
+  --ds-band-bg: var(--ds-accent-tint);
+
+  /* Papier: the shared token file's red and amber type reach only 4.4:1 on
+     their own washes, so they go a step darker here. */
+  --ds-danger-text: hsl(0 75% 44%);
+  --ds-warning-text: hsl(40 100% 27%);
+
+  /* Roles derived from the ones above, so they follow either theme: the
+     primary action is the theme's action, its outline form and the accent's
+     quiet surfaces take the gold, the neutral button lifts to the raised
+     surface under the pointer, and the outline button for a state takes that
+     state's colours. */
+  --ds-btn-primary-bg: var(--ds-btn-filled-bg);
+  --ds-btn-primary-hover: var(--ds-btn-filled-hover);
+  --ds-btn-primary-fg: var(--ds-btn-filled-fg);
+  --ds-btn-primary-border: color-mix(in srgb, var(--ds-accent) 45%, var(--ds-border));
+  --ds-btn-primary-text: var(--ds-accent-text);
+  --ds-btn-primary-hover-border: var(--ds-accent);
+  --ds-btn-primary-hover-bg: var(--ds-accent-tint);
+  --ds-btn-neutral-hover-bg: var(--ds-bg-elevated);
+  /* Half way to the strong edge, for a card the pointer rests on. */
+  --ds-border-hover: color-mix(in srgb, var(--ds-border) 50%, var(--ds-border-strong));
+  --ds-btn-danger-border: var(--ds-danger-border);
+  --ds-btn-danger-text: var(--ds-danger-text);
+  --ds-btn-danger-hover-bg: var(--ds-danger-bg);
+  --ds-btn-danger-hover-border: var(--ds-danger-text);
+  --ds-btn-success-border: var(--ds-success-border);
+  --ds-btn-success-text: var(--ds-success-text);
+  --ds-btn-success-hover-bg: var(--ds-success-bg);
+  --ds-btn-success-hover-border: var(--ds-success-text);
+  --ds-btn-warning-border: var(--ds-warning-border);
+  --ds-btn-warning-text: var(--ds-warning-text);
+  --ds-btn-warning-hover-bg: var(--ds-warning-bg);
+  --ds-btn-warning-hover-border: var(--ds-warning-text);
+  --ds-accent-subtle: color-mix(in srgb, var(--ds-accent) 16%, var(--ds-surface));
+  --ds-surface-form: color-mix(in srgb, var(--ds-surface) 75%, transparent);
+
+  /* Photographs stand behind type in the page heads of the home, category
+     and shop pages. They are the same in both themes, so their veil and the
+     type on it are too: light type on a dark veil, dark enough that even the
+     quieter line reaches 4.5:1 over a white photograph. */
+  --ds-photo-veil: oklch(14.7% 0.004 49.25 / 0.7);
+  --ds-photo-text: #ffffff;
+  --ds-photo-text-muted: oklch(92.3% 0.003 48.717);
+  /* Gold for the kicker and the claim's last word, two steps lighter than the
+     wordmark's, because the wordmark's own gold reaches only 3.5:1 over a
+     bright photograph and the kicker is small type. */
+  --ds-photo-accent: var(--ds-color-brand-300);
+  /* The head of a category page sets its type at the bottom, so its veil is
+     only as dark as that type needs there and lightens towards the top, where
+     there is only the photograph. 0.65 keeps the quieter line at 5:1 over a
+     white photograph. */
+  --ds-photo-veil-text: oklch(14.7% 0.004 49.25 / 0.65);
+  --ds-photo-veil-light: oklch(14.7% 0.004 49.25 / 0.2);
+}
