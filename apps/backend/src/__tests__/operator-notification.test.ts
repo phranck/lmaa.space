@@ -8,6 +8,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { db } from "../db/client.js";
 import {
+  operatorBounces,
+  appSettings,
   shops,
   shopSlugs,
   operatorProfiles,
@@ -15,7 +17,15 @@ import {
   emailTemplates,
   operatorTemplateBindings,
 } from "../db/schema.js";
+import { installCorrectionFunctions } from "../repositories/operator-corrections.fixture.js";
+import { listCorrectedInvitations } from "../repositories/operator-corrections.js";
 import { adminOperatorRoutes } from "../routes/admin/operator.js";
+import { campaignTemplates } from "../services/operator-campaign-template.js";
+import { inviteOperator } from "../services/operator-mail.js";
+import {
+  correctedConfirmation,
+  notifyCorrectedOperator,
+} from "../services/operator-notification.js";
 
 const { config, provider, staging, allowed } = vi.hoisted(() => ({
   config: {
@@ -63,7 +73,10 @@ beforeEach(() => {
   vi.stubEnv("LOCAL_STAGING", "false");
   config.NODE_ENV = "production";
   fixture = new DatabaseSync(":memory:");
+  installCorrectionFunctions(fixture);
   for (const table of [
+    operatorBounces,
+    appSettings,
     shops,
     shopSlugs,
     operatorProfiles,
@@ -326,7 +339,13 @@ it("reconciles an uncertain first send with the campaign disabled", async () => 
   expect((await call(await body())).status).toBe(200);
   const input = { action: "reconcile", ...(await preview()).reconcile, confirmed: "accepted" };
   expect(input.mailId).toBeNull();
+  const original = fixture.prepare(
+    "select outcome,recipient_digest from operator_mail where kind='notification'",
+  );
+  const recipient_digest = createHash("sha256").update("one@example.invalid").digest("hex");
+  expect(original.get()).toEqual({ outcome: "unknown", recipient_digest });
   expect((await call(input)).status).toBe(200);
+  expect(original.get()).toEqual({ outcome: "accepted", recipient_digest });
   expect((await call(input)).status).toBe(409);
   expect(flags()).toEqual([1, 0]);
   expect(provider).toHaveBeenCalledOnce();
@@ -356,5 +375,172 @@ it.each(["unknown", "accepted"])(
     expect(provider).not.toHaveBeenCalled();
     expect(await preview()).toMatchObject({ mode: "staging", state: "accepted", repeat: true });
     expect(profiles.all()).toEqual(before);
+  },
+);
+
+it.each(["approval", "invitation", "notification", "notification-repeat"] as const)(
+  "reserves the original normalized recipient digest for %s before provider I/O",
+  async (kind) => {
+    fixture.exec("update shops set contact_email='Demo <One@Example.invalid>' where id=1");
+    if (kind === "notification-repeat")
+      fixture.exec(
+        "update operator_profiles set invitation_state='accepted', invitation_sent=1 where shop_id=1",
+      );
+    if (kind === "invitation")
+      fixture.exec(
+        "insert into operator_template_bindings(purpose,template_id) values('invitation',8)",
+      );
+    let reserved: unknown;
+    provider.mockImplementation((to) => {
+      reserved = fixture.prepare("select * from operator_mail where shop_id=1").get();
+      fixture.exec("update shops set contact_email='changed@example.invalid' where id=1");
+      return to === "One@Example.invalid";
+    });
+    if (kind === "notification" || kind === "notification-repeat") {
+      const data = await preview();
+      const confirmation = data.templates.find((t: { id: number }) => t.id === 8).confirmation;
+      expect((await call({ templateId: 8, confirmation })).status).toBe(200);
+    } else expect(await inviteOperator(1, kind)).toBe("accepted");
+    expect(provider).toHaveBeenCalledOnce();
+    const recipient_digest = createHash("sha256").update("one@example.invalid").digest("hex");
+    expect(reserved).toMatchObject({ kind, recipient_digest, outcome: "sending" });
+    expect(fixture.prepare("select * from operator_mail where shop_id=1").all()).toEqual([
+      expect.objectContaining({ kind, recipient_digest, outcome: "accepted" }),
+    ]);
+  },
+);
+
+const candidate = {
+  shopId: 1,
+  name: "One",
+  recipient: "one@example.invalid",
+  eventKey: "f".repeat(64),
+  mailId: 14,
+  lastAttemptId: null,
+};
+async function correctedInput() {
+  vi.stubEnv("OPERATOR_CAMPAIGN_ENABLED", "true");
+  fixture.exec(`update operator_profiles set invitation_state='accepted', invitation_sent=1 where shop_id=1;
+  insert into app_settings(key,value) values('notifications.operatorCampaign.templateId','8')`);
+  fixture
+    .prepare(
+      "insert into operator_mail(id,shop_id,kind,outcome,recipient_digest) values(14,1,'invitation','accepted',?)",
+    )
+    .run(createHash("sha256").update("old@example.invalid").digest("hex"));
+  fixture
+    .prepare("insert into operator_bounces(shop_id,event_key,mail_id,occurred_at) values(1,?,14,1)")
+    .run(candidate.eventKey);
+  const template = (await campaignTemplates()).templates.find((item) => item.id === 8)!;
+  const selection = { templateId: 8, revision: template.revision };
+  return { ...selection, confirmation: correctedConfirmation(1, candidate, selection) };
+}
+it("binds the corrected confirmation to the admin, recipient, bounce, attempt and campaign selection", async () => {
+  const input = await correctedInput();
+  for (const change of [
+    { shopId: 2 },
+    { name: "Other" },
+    { recipient: "other@example.invalid" },
+    { eventKey: "c".repeat(64) },
+    { mailId: 44 },
+    { lastAttemptId: 17 },
+  ]) {
+    expect(correctedConfirmation(1, { ...candidate, ...change }, input)).not.toBe(
+      input.confirmation,
+    );
+  }
+  for (const change of [{ templateId: 7 }, { revision: "0".repeat(64) }]) {
+    expect(correctedConfirmation(1, candidate, { ...input, ...change })).not.toBe(
+      input.confirmation,
+    );
+  }
+  expect(correctedConfirmation(2, candidate, input)).not.toBe(input.confirmation);
+  expect(correctedConfirmation(1, candidate, input)).toBe(input.confirmation);
+});
+it.each(["address", "not-eligible", "bounce", "attempt", "template", "admin", "tampered"])(
+  "rejects stale corrected preview (%s) before claiming",
+  async (change) => {
+    const input = await correctedInput();
+    if (change === "address")
+      fixture.exec("update shops set contact_email='other@example.invalid' where id=1");
+    if (change === "not-eligible") fixture.exec("update operator_bounces set mail_id=null");
+    if (change === "bounce")
+      fixture.prepare("update operator_bounces set event_key=?").run("e".repeat(64));
+    if (change === "attempt")
+      fixture.exec(
+        "insert into operator_mail(shop_id,kind,outcome,created_at) values(1,'notification-repeat','failed','2026-01-01T00:00:00Z')",
+      );
+    if (change === "template")
+      fixture.exec("update email_templates set subject='Changed' where id=8");
+    if (change === "tampered") input.confirmation = "0".repeat(64);
+    await expect(
+      notifyCorrectedOperator(1, change === "admin" ? 2 : 1, input),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(provider).not.toHaveBeenCalled();
+    expect(fixture.prepare("select * from operator_mail where outcome='sending'").all()).toEqual(
+      [],
+    );
+  },
+);
+it.each(["staging", "development", "disabled", "mail-off"])(
+  "refuses corrected repeats when %s",
+  async (mode) => {
+    const input = await correctedInput();
+    if (mode === "development") config.NODE_ENV = "development";
+    if (mode === "staging") vi.stubEnv("LOCAL_STAGING", "true");
+    if (mode === "disabled") vi.stubEnv("OPERATOR_CAMPAIGN_ENABLED", "false");
+    if (mode === "mail-off") vi.stubEnv("OPERATOR_EMAIL_ENABLED", "false");
+    await expect(notifyCorrectedOperator(1, 1, input)).rejects.toMatchObject({ status: 403 });
+    expect(provider).not.toHaveBeenCalled();
+    expect(staging).not.toHaveBeenCalled();
+  },
+);
+it.each(["accepted", "unknown", "failed"])(
+  "reserves only once, stores %s and preserves invitation flags for corrected repeats",
+  async (state) => {
+    const input = await correctedInput();
+    provider.mockImplementation((_to, _subject, _html, options) => {
+      if (state === "unknown") options.onUnknown();
+      if (state === "accepted") options.onAcceptedId("corrected-id");
+      return state === "accepted";
+    });
+    const attempts = await Promise.allSettled([
+      notifyCorrectedOperator(1, 1, input),
+      notifyCorrectedOperator(1, 1, input),
+    ]);
+    expect(attempts.filter((x) => x.status === "fulfilled")).toEqual([
+      { status: "fulfilled", value: state },
+    ]);
+    await expect(notifyCorrectedOperator(1, 1, input)).rejects.toMatchObject({ status: 409 });
+    expect(await listCorrectedInvitations(db, 1)).toEqual(
+      state === "failed" ? [{ ...candidate, lastAttemptId: 15 }] : [],
+    );
+    expect(fixture.prepare("select event_key from operator_bounces").all()).toEqual([
+      { event_key: candidate.eventKey },
+    ]);
+    expect(provider).toHaveBeenCalledExactlyOnceWith(
+      candidate.recipient,
+      "Hello One",
+      expect.stringContaining("/edit-shop/1"),
+      expect.objectContaining({ automatedOperatorInvitation: true }),
+    );
+    expect(fixture.prepare("select * from operator_mail where id=15").all()).toEqual([
+      expect.objectContaining({
+        kind: "notification-repeat",
+        outcome: state,
+        recipient_digest: createHash("sha256").update(candidate.recipient).digest("hex"),
+        provider_message_digest:
+          state === "accepted" ? createHash("sha256").update("corrected-id").digest("hex") : null,
+      }),
+    ]);
+    expect(flags()).toEqual([1, 0]);
+    if (state === "unknown") {
+      const decision = {
+        action: "reconcile",
+        ...(await preview()).reconcile,
+        confirmed: "accepted",
+      };
+      expect((await call(decision)).status).toBe(200);
+      expect((await preview()).state).toBe("accepted");
+    }
   },
 );

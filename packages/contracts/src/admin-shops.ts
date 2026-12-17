@@ -160,6 +160,7 @@ export const bounceFilterSchema = z.enum([
   "without",
   "hard",
   "soft",
+  "corrected",
 ]) satisfies z.ZodType<ShopBounceFilter>;
 
 /**

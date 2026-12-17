@@ -141,8 +141,19 @@ const fixture = drizzle(async (sql, params) => {
     assert.ok(Date.parse(params[4]));
     [sent, state] = params;
   } else if (sql.startsWith('insert into "operator_mail"')) {
-    if (failWrite) throw new Error("storage unavailable");
+    if (sql.includes("returning")) {
+      assert.equal(params[2], "sending");
+      assert.equal(params[4], createHash("sha256").update(shop.contactEmail).digest("hex"));
+      const id = outcomes.push(params.slice(0, 3));
+      return { rows: [[id]] };
+    }
     outcomes.push(params);
+  } else if (sql.startsWith('update "operator_mail"')) {
+    if (failWrite) throw new Error("storage unavailable");
+    const id = params.at(-2);
+    assert.deepEqual(params.slice(-3), [42, id, "sending"]);
+    assert.equal(outcomes[id - 1][2], "sending");
+    outcomes[id - 1].splice(2, 1, ...params.slice(0, -3));
   } else throw new Error("Unexpected fixture query");
   return { rows: [] };
 });

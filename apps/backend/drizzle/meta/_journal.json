@@ -771,6 +771,13 @@
       "when": 1797469846543,
       "tag": "0109_operator_bounces",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797474965526,
+      "tag": "0110_operator_recipient_digest",
+      "breakpoints": true
     }
   ]
 }

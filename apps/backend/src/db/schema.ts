@@ -1733,9 +1733,17 @@ export const operatorMail = pgTable(
     outcome: text("outcome").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     providerMessageDigest: text("provider_message_digest").unique(),
+    recipientDigest: text("recipient_digest"),
   },
   (t) => [
     index("operator_mail_shop").on(t.shopId, t.createdAt),
+    check(
+      "operator_mail_recipient_digest",
+      sql`${t.recipientDigest} IS NULL OR (
+      ${t.recipientDigest} ~ '^[0-9a-f]{64}$'
+      AND ${t.kind} IN ('approval', 'invitation', 'notification', 'notification-repeat')
+    )`,
+    ),
     check(
       "operator_mail_provider_digest",
       sql`${t.providerMessageDigest} IS NULL OR (

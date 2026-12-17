@@ -19,12 +19,19 @@ import { extractRecipientAddress } from "../lib/email-address.js";
 import { HttpError } from "../lib/http.js";
 import { getSetting } from "../repositories/app-settings.js";
 import { listEmailTemplates } from "../repositories/email-templates.js";
+import {
+  listCorrectedInvitations,
+  type CorrectedInvitation,
+} from "../repositories/operator-corrections.js";
 import { digest, type Tx } from "./operator-access.js";
 import { inspectTemplate, renderDefaultApproval } from "./operator-approval-template.js";
+import { renderCampaignTemplate, type CampaignSelection } from "./operator-campaign-template.js";
 import { repeatKind, testKind, staleAfter } from "./operator-dispatch.js";
 import {
   deliverOperatorMail,
   type InvitationDelivery,
+  finishOperatorMail,
+  reserveOperatorMail,
   productionMailEnabled,
   recordInvitation,
   reconcileInvitation,
@@ -182,45 +189,111 @@ export async function notifyOperator(
     );
     if (!rendered) throw new HttpError(422, "Vorlage nicht geeignet.", "NOTIFY_TEMPLATE");
     const attemptedAt = new Date(Math.max(Date.now(), (profile?.at?.getTime() ?? 0) + 1));
-    if (kind) {
-      const [row] = await tx
-        .insert(operatorMail)
-        .values({ shopId: id, kind, outcome: "sending", createdAt: attemptedAt })
-        .returning({ id: operatorMail.id });
-      return { shop, rendered, attemptedAt, mailId: row.id };
-    }
-    if (!(await reserveInvitation(tx, id, attemptedAt, state === "failed"))) throw stale();
-    return { shop, rendered, attemptedAt, mailId: null };
+    if (!kind && !(await reserveInvitation(tx, id, attemptedAt, state === "failed"))) throw stale();
+    const mailId = await reserveOperatorMail(
+      tx,
+      id,
+      kind ?? "notification",
+      current.recipient,
+      attemptedAt,
+    );
+    return { shop, recipient: current.recipient, rendered, attemptedAt, mailId, first: !kind };
   });
-  const { shop, rendered, attemptedAt, mailId } = claim;
-  const delivery: InvitationDelivery = { automatic: false };
+  return sendNotification(claim, false);
+}
+
+async function sendNotification(
+  claim: {
+    shop: Snapshot["shop"];
+    recipient: string;
+    rendered: { subject: string; html: string };
+    attemptedAt: Date;
+    mailId: number;
+    first: boolean;
+  },
+  automatic: boolean,
+) {
+  const { shop, recipient, rendered, mailId, attemptedAt, first } = claim;
+  const delivery: InvitationDelivery = { automatic };
   const outcome = await deliverOperatorMail(
     shop,
-    extractRecipientAddress(shop.contactEmail)!,
-    "approval",
+    recipient,
+    automatic ? "invitation" : "approval",
     rendered,
     delivery,
   ).catch(() => "unknown" as const);
-  if (mailId === null)
-    await recordInvitation(
-      id,
-      "notification",
-      attemptedAt,
-      outcome,
-      delivery.providerMessageDigest,
-    );
-  else
-    await db
-      .update(operatorMail)
-      .set({ outcome, providerMessageDigest: delivery.providerMessageDigest })
-      .where(
-        and(
-          eq(operatorMail.shopId, id),
-          eq(operatorMail.id, mailId),
-          eq(operatorMail.outcome, "sending"),
-        ),
-      );
+  if (first)
+    await recordInvitation(shop.id, mailId, attemptedAt, outcome, delivery.providerMessageDigest);
+  else await finishOperatorMail(db, shop.id, mailId, outcome, delivery.providerMessageDigest);
   return outcome;
+}
+
+export function correctedConfirmation(
+  adminId: number,
+  row: CorrectedInvitation,
+  selection: CampaignSelection,
+) {
+  return digest(
+    JSON.stringify([
+      "corrected-v1",
+      adminId,
+      row.shopId,
+      row.name,
+      row.recipient,
+      row.eventKey,
+      row.mailId,
+      row.lastAttemptId,
+      selection.templateId,
+      selection.revision,
+      env.FRONTEND_URL,
+    ]),
+  );
+}
+
+export async function notifyCorrectedOperator(
+  id: number,
+  adminId: number,
+  input: CampaignSelection & { confirmation: string },
+) {
+  if (
+    !productionMailEnabled() ||
+    process.env.LOCAL_STAGING === "true" ||
+    process.env.OPERATOR_CAMPAIGN_ENABLED !== "true"
+  )
+    throw new HttpError(403, "Kampagne gesperrt.", "CAMPAIGN_DISABLED");
+  const claim = await db.transaction(async (tx) => {
+    const current = await snapshot(id, tx);
+    const { shop, recipient, state, kind } = current;
+    const [row] = await listCorrectedInvitations(tx, id);
+    if (
+      kind !== repeatKind ||
+      state === "sending" ||
+      state === "unknown" ||
+      !row ||
+      row.shopId !== id ||
+      row.name !== shop.name ||
+      row.recipient !== recipient ||
+      !/^[a-f0-9]{64}$/.test(input.confirmation) ||
+      !timingSafeEqual(
+        Buffer.from(input.confirmation, "hex"),
+        Buffer.from(correctedConfirmation(adminId, row, input), "hex"),
+      )
+    )
+      throw new HttpError(
+        409,
+        "Bitte prüfe die korrigierte Adresse und die Vorschau erneut.",
+        "CAMPAIGN_STALE",
+      );
+    const rendered = await renderCampaignTemplate(tx, input, {
+      shopName: shop.name,
+      shopPageUrl: new URL("/shop/" + shop.slug, env.FRONTEND_URL).href,
+      editorUrl: new URL("/edit-shop/" + id, env.FRONTEND_URL).href,
+    });
+    const attemptedAt = new Date();
+    const mailId = await reserveOperatorMail(tx, id, repeatKind, recipient, attemptedAt);
+    return { shop, recipient, rendered, attemptedAt, mailId, first: false };
+  });
+  return sendNotification(claim, true);
 }
 
 // Reconciliation records a provider finding. It never schedules a message.

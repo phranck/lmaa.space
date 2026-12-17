@@ -23,7 +23,11 @@ describe("shop operator persistence", () => {
     expect(creation.createdTables.sort()).toEqual(tables.map((t) => getTableConfig(t).name).sort());
     const sql = migrations
       .filter(
-        (m) => m === creation || m === constraints || m.createdTables.includes("operator_bounces"),
+        (m) =>
+          m === creation ||
+          m === constraints ||
+          m.tag === "0110_operator_recipient_digest" ||
+          m.createdTables.includes("operator_bounces"),
       )
       .map((m) => readFileSync(m.filePath, "utf8"))
       .join("\n");
@@ -78,4 +82,28 @@ describe("shop operator persistence", () => {
       "operator_access_attempts",
     ]);
   });
+});
+
+it("adds a nullable, non-unique digest only to operator invitation attempts", () => {
+  const config = getTableConfig(operatorMail);
+  expect(config.columns.find((c) => c.name === "recipient_digest")).toMatchObject({
+    notNull: false,
+    isUnique: false,
+  });
+  const check = config.checks.find((c) => c.name === "operator_mail_recipient_digest");
+  expect(check).toBeDefined();
+  if (!check) return;
+  const constraint = new PgDialect().sqlToQuery(check.value).sql;
+  for (const fragment of [
+    "^[0-9a-f]{64}$",
+    "'approval'",
+    "'invitation'",
+    "'notification'",
+    "'notification-repeat'",
+  ])
+    expect(constraint).toContain(fragment);
+  expect(constraint).not.toContain("outcome");
+  expect(
+    migrations.find((m) => m.tag === "0110_operator_recipient_digest")?.createdColumns,
+  ).toEqual([{ tableName: "operator_mail", columnName: "recipient_digest" }]);
 });

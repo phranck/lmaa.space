@@ -87,7 +87,7 @@ export interface ShopBounce {
   reason: string;
 }
 
-export type ShopBounceFilter = "all" | "with" | "without" | ShopBounce["type"];
+export type ShopBounceFilter = "all" | "with" | "without" | "corrected" | ShopBounce["type"];
 
 interface AdminShopDelivery {
   /** Absent for moderators. Null when no bounce was recorded. */

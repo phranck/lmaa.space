@@ -12,6 +12,8 @@ import {
   adminUsers,
   categories,
   operatorBounces,
+  operatorMail,
+  operatorProfiles,
   shopCategories,
   shopReminders,
   shops,
@@ -78,6 +80,8 @@ beforeEach(() => {
     shopReminders,
     shopSlugs,
     operatorBounces,
+    operatorMail,
+    operatorProfiles,
   ]) {
     const cols = Object.values(getTableColumns(table)).map(
       (c) => '"' + c.name + '"' + (c.name === "id" ? " integer primary key" : ""),
@@ -155,4 +159,31 @@ it("accepts only documented bounce filters in the shared admin contract", () => 
     expect(bounceFilterSchema.safeParse(filter).success).toBe(true);
   for (const filter of ["", "other", null, ["with"]])
     expect(bounceFilterSchema.safeParse(filter).success).toBe(false);
+});
+
+it("accepts corrected only for admins and owners and excludes unverified historic bounces", async () => {
+  expect(bounceFilterSchema.safeParse("corrected").success).toBe(true);
+  const denied = await app.request("/shops?bounce=corrected", { headers: { role: "moderator" } });
+  expect(denied.status).toBe(403);
+  expect(execute).not.toHaveBeenCalled();
+  const { installCorrectionFunctions } =
+    await import("../repositories/operator-corrections.fixture.js");
+  installCorrectionFunctions(fixture);
+  expect(await data("?bounce=corrected")).toEqual([]);
+  const { recipientDigest } = await import("../repositories/operator-corrections.js");
+  fixture.exec(`
+    update shops set contact_email='verified@example.test', is_active=1;
+    insert into shop_slugs(shop_id,slug,canonical) values(1,'shop',1);
+    insert into operator_profiles(shop_id,invitation_sent,invitation_state) values(1,1,'accepted');
+    insert into operator_mail(id,shop_id,kind,outcome,created_at,recipient_digest)
+      values(99,1,'invitation','accepted','2026-12-16T19:00:00.000Z','${recipientDigest("old@example.test")}');
+    update operator_bounces set mail_id=99 where event_key='${"12".repeat(32)}';
+  `);
+  const matches = await data("?bounce=corrected&visibility=public", "owner");
+  expect(matches).toEqual([expect.objectContaining({ id: 1, latestBounce: latest })]);
+  expect(await data("?bounce=corrected&visibility=onhold")).toEqual([]);
+  fixture.exec(`insert into operator_mail(id,shop_id,kind,outcome,created_at,recipient_digest)
+    values(100,1,'notification-repeat','accepted','2026-12-17T19:00:00.000Z','${recipientDigest("verified@example.test")}')`);
+  expect(await data("?bounce=corrected")).toEqual([]);
+  expect((await data("?bounce=with"))[0].latestBounce).toEqual(latest);
 });

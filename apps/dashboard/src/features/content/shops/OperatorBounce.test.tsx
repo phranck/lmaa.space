@@ -31,13 +31,17 @@ vi.mock("@/features/auth/AuthContext.tsx", () => ({
   useAuth: () => ({ user: { id: 1, role: account.role, locale: "de" } }),
 }));
 vi.mock("@/components/ui/PageHeader.tsx", () => ({
-  PageHeader: ({ children }: PropsWithChildren) => children,
+  PageHeader: ({ children }: PropsWithChildren) => <header>{children}</header>,
 }));
 vi.mock("@/components/ui/OverlayCard.tsx", () => ({ OverlayCard: () => null }));
 vi.mock("@/components/ui/AlertDialog.tsx", () => ({ AlertDialog: () => null }));
 vi.mock("@/components/ui/PageFooter.tsx", () => ({ PageFooter: () => null }));
 vi.mock("./shop-form-i18n.ts", () => ({ getRegionOptions: () => [] }));
-vi.mock("./OperatorCampaign.tsx", () => ({ OperatorCampaign: () => null }));
+vi.mock("./OperatorCampaign.tsx", () => ({
+  correctedLabel: "Bounce – E-Mail-Adresse korrigiert",
+  OperatorCampaign: ({ corrected }: { corrected: boolean }) =>
+    corrected ? "Corrected campaign" : null,
+}));
 vi.mock("./OperatorNotification.tsx", () => ({ OperatorNotification: () => null }));
 vi.mock("@/features/content/hooks/useAdminCategories.ts", () => ({
   useAdminCategories: () => ({ data: [] }),
@@ -49,6 +53,7 @@ afterEach(() => {
   cleanup();
   account.role = "admin";
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function list(query = "", rows = shops) {
@@ -72,7 +77,7 @@ it("labels bounced invitations without exposing provider text in the list", asyn
   expect(screen.queryByText(hard.reason)).toBeNull();
 });
 
-it.each(["all", "with", "without", "hard", "soft", "invalid"])(
+it.each(["all", "with", "without", "hard", "soft", "corrected", "invalid"])(
   "requests %s alongside visibility and retains text search",
   async (filter) => {
     list("?visibility=onhold&q=bravo&bounce=" + filter);
@@ -119,4 +124,31 @@ it("names an active bounce filter in an empty owner view", async () => {
   list("?visibility=all&bounce=soft", []);
   expect(await screen.findByText(/Keine Shops für .*Soft Bounce/)).toBeTruthy();
   expect(api.get).toHaveBeenCalledWith("/admin/shops?bounce=soft");
+});
+
+it("opens the corrected campaign when selecting the corrected bounce filter", async () => {
+  list("?visibility=all");
+  fireEvent.click(await screen.findByRole("combobox", { name: "Alle Zustellstatus" }));
+  fireEvent.click(screen.getByRole("option", { name: "Bounce – E-Mail-Adresse korrigiert" }));
+  await screen.findByText("Corrected campaign");
+  expect(api.get).toHaveBeenCalledWith("/admin/shops?bounce=corrected");
+});
+
+it("moves the filters and file controls out of the single-line header at 390px", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  list("?visibility=all&bounce=corrected");
+  await screen.findByText("Alpha");
+  const header = screen.getByRole("banner");
+  expect(header.contains(screen.getByText("Corrected campaign"))).toBe(true);
+  expect(header.querySelectorAll("button,input")).toHaveLength(0);
+  const filters = screen.getByRole("group", { name: "Shopfilter" });
+  expect(filters.querySelectorAll('[role="combobox"]')).toHaveLength(4);
+  expect(filters.querySelector('input[type="file"]')).toBeTruthy();
+  expect(filters.classList.contains("flex-wrap")).toBe(true);
+  fireEvent.click(screen.getByRole("combobox", { name: "Bounce – E-Mail-Adresse korrigiert" }));
+  expect(screen.getByRole("option", { name: "Bounce – E-Mail-Adresse korrigiert" })).toBeTruthy();
+  vi.stubGlobal("innerWidth", 1600);
+  fireEvent.resize(window);
+  expect(header.querySelectorAll('[role="combobox"]')).toHaveLength(4);
+  expect(screen.queryByRole("group", { name: "Shopfilter" })).toBeNull();
 });

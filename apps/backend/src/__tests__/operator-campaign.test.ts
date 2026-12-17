@@ -69,7 +69,28 @@ const makeFixture = (inTransaction: boolean) =>
       return { rows: found.map((t) => Object.values(t)) };
     }
     if (sql.startsWith('insert into "operator_mail"')) {
-      history.push(params);
+      if (!sql.includes("returning")) {
+        history.push(params);
+        return { rows: [] };
+      }
+      const [shopId, kind, outcome, at, digest] = params;
+      expect(outcome).toBe("sending");
+      expect(at).toBe(rows.get(shopId)?.at);
+      expect(digest).toBe(
+        createHash("sha256").update(rows.get(shopId)!.email.toLowerCase()).digest("hex"),
+      );
+      const id = history.push([shopId, kind, outcome]);
+      return { rows: [[id]] };
+    }
+    if (sql.startsWith('update "operator_mail"')) {
+      // The fixture starts with unresolved profiles but no historic mail rows.
+      if (sql.includes('"created_at"')) return { rows: [] };
+      const [shopId, id, expected] = params.slice(-3);
+      const mail = history[id - 1];
+      if (mail && mail[0] === shopId && mail[2] === expected) {
+        mail[2] = params[0];
+        if (sql.includes('"provider_message_digest"')) mail[3] = params[1];
+      }
       return { rows: [] };
     }
     if (sql.startsWith('insert into "operator_profiles"')) return { rows: [] };
@@ -154,8 +175,9 @@ async function load(environment = "production", databaseUrl = "postgres://localh
     stagingCodeAllowed: () => true,
   }));
   const { operatorCampaignRoutes } = await import("../routes/admin/operator-campaign.js");
-  const app = new Hono<{ Variables: { role: string } }>();
+  const app = new Hono<{ Variables: { role: string; adminId: number } }>();
   app.use("*", async (c, next) => {
+    c.set("adminId", 42);
     c.set("role", c.req.header("role") ?? "admin");
     await next();
   });
@@ -540,3 +562,90 @@ it("locks the reviewed template and writes the setting in one transaction", asyn
   expect((await save(choice)).status).toBe(409);
   expect(transactionQueries).toHaveLength(3);
 });
+
+it("requires a reviewed corrected recipient and protects the preview route", async () => {
+  const { app, post, sink } = await load();
+  const url = "/campaign/corrected";
+  expect.soft((await app.request(url, { headers: { role: "moderator" } })).status).toBe(403);
+  expect.soft((await app.request(url)).status).toBe(400);
+  expect((await post(5, { action: "corrected" })).status).toBe(400);
+  expect(sink).not.toHaveBeenCalled();
+});
+
+it.each(["live", "preview"])(
+  "binds the corrected recipients to the reviewed template in %s",
+  async (mode) => {
+    const live = mode === "live";
+    vi.stubEnv("LOCAL_STAGING", String(!live));
+    const row = {
+      shopId: 5,
+      name: "Shop",
+      recipient: "corrected@example.test",
+      eventKey: "a".repeat(64),
+      mailId: 77,
+      lastAttemptId: null,
+    };
+    const confirmation = "f".repeat(64);
+    const sign = vi.fn(() => confirmation);
+    const notify = vi.fn(async () => "accepted");
+    const list = vi.fn(async () => [row]);
+    vi.doMock("../repositories/operator-corrections.js", () => ({
+      listCorrectedInvitations: list,
+    }));
+    vi.doMock("../services/operator-notification.js", () => ({
+      correctedConfirmation: sign,
+      notifyCorrectedOperator: notify,
+    }));
+    try {
+      const { app, sink } = await load(
+        live ? "production" : "development",
+        "postgres://macserver.fritz.box:5432/lmaa",
+      );
+      const choice = selection();
+      const url = "/campaign/corrected?templateId=1&revision=" + choice.revision;
+      const dispatch = (role: string, extra = {}) =>
+        app.request("/campaign/5?mode=live", {
+          method: "POST",
+          headers: { role, origin: "http://localhost:3001", "content-type": "application/json" },
+          body: JSON.stringify({ action: "corrected", ...choice, confirmation, ...extra }),
+        });
+      expect((await app.request(url, { headers: { role: "moderator" } })).status).toBe(403);
+      expect((await dispatch("moderator")).status).toBe(403);
+      expect(list).not.toHaveBeenCalled();
+      expect((await app.request(url.replace(choice.revision, "0".repeat(64)))).status).toBe(409);
+      expect(list).not.toHaveBeenCalled();
+      const res = await app.request(url, { headers: { role: "owner" } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect((await res.json()).data).toEqual([
+        {
+          id: 5,
+          name: row.name,
+          recipient: row.recipient,
+          confirmation: live ? confirmation : null,
+        },
+      ]);
+      expect(list).toHaveBeenCalledOnce();
+      expect(notify).not.toHaveBeenCalled();
+      if (live) {
+        expect(sign).toHaveBeenCalledWith(42, row, choice);
+        expect((await dispatch("admin", { recipient: "other@example.test" })).status).toBe(400);
+        expect(notify).not.toHaveBeenCalled();
+        expect((await (await dispatch("admin")).json()).data).toEqual({ state: "accepted" });
+        expect(notify).toHaveBeenCalledWith(5, 42, { ...choice, confirmation });
+        const { HttpError } = await import("../lib/http.js");
+        notify.mockRejectedValueOnce(new HttpError(409, "Changed", "CAMPAIGN_STALE"));
+        expect((await dispatch("admin")).status).toBe(409);
+      } else {
+        expect(sign).not.toHaveBeenCalled();
+        expect((await dispatch("owner")).status).toBe(403);
+        expect(notify).not.toHaveBeenCalled();
+      }
+      expect(sink).not.toHaveBeenCalled();
+      expect(history).toEqual([]);
+    } finally {
+      vi.doUnmock("../repositories/operator-corrections.js");
+      vi.doUnmock("../services/operator-notification.js");
+    }
+  },
+);
