@@ -9,7 +9,11 @@ import phosphorLicense from "../../../../../../node_modules/@phosphor-icons/reac
 import historyStyles from "../../../../../../packages/shared/styles/history.css?raw";
 import fontStyles from "../../../assets/fonts/fonts.css?raw";
 import lightTheme from "../../../styles/paper.css?raw";
+import dateStyles from "../../../styles/shop-date.css?raw";
+import { archiveLogo } from "./archive-logo";
+import { archiveMap } from "./archive-map";
 import metadataStyles from "./archive-metadata.css?raw";
+import { archiveName } from "./archive-name";
 import { archivePage } from "./archive-page";
 import styles from "./archive.css?raw";
 import license from "./barlow-OFL.txt?raw";
@@ -38,12 +42,23 @@ function stylesheet(color: string | null) {
     cards,
     historyStyles,
     styles,
+    dateStyles,
     metadataStyles,
     `:root{--logo-bg:${background}}`,
   ].join("\n");
 }
 
-export async function createShopArchive(snapshot: ExportSnapshot): Promise<Blob> {
+export async function createShopArchive(
+  response: ExportSnapshot,
+  editorialToken?: string,
+): Promise<Blob> {
+  // Older servers can still include delivery events. Use one snapshot for both files.
+  const snapshot = {
+    ...response,
+    history: response.history.filter(
+      (event) => event.type === "edit" && (event.role === "operator" || event.role === "editorial"),
+    ),
+  };
   const files: Record<string, Uint8Array> = {
     "shopdaten.json": strToU8(JSON.stringify(snapshot, null, 2)),
     "assets/archive.css": strToU8(stylesheet(snapshot.shop.logoBackgroundColor)),
@@ -53,11 +68,14 @@ export async function createShopArchive(snapshot: ExportSnapshot): Promise<Blob>
     ),
     "assets/barlow-OFL.txt": strToU8(license),
   };
-  const match = /^data:image\/(webp|png|jpeg|gif|avif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
-    snapshot.shop.logo ?? "",
-  );
-  const logo = match ? `assets/logo.${match[1]}` : null;
-  if (logo && match) files[logo] = Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0));
-  files["index.html"] = strToU8(archivePage(snapshot, logo));
-  return new Blob([new Uint8Array(zipSync(files))], { type: "application/zip" });
+  const { shop } = snapshot;
+  const h = shop.headquarters;
+  const [logo, map] = await Promise.all([
+    archiveLogo(shop, editorialToken),
+    archiveMap(h?.latitude ?? null, h?.longitude ?? null),
+  ]);
+  if (logo) files[logo.path] = logo.bytes;
+  files["index.html"] = strToU8(archivePage(snapshot, logo?.path ?? null, map));
+  const root = archiveName(snapshot.exportedAt, shop.name);
+  return new Blob([new Uint8Array(zipSync({ [root]: files }))], { type: "application/zip" });
 }

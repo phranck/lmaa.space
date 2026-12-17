@@ -36,6 +36,7 @@ import { canonicalShopRedirectPath, shopDetailPath } from "@/lib/shop-detail-pat
 import { slugToTitle } from "@/lib/slug";
 import { loadSupportPrompts } from "@/lib/support-prompts";
 import { unsplashAvif } from "@/lib/unsplash-photo";
+import "@/styles/shop-date.css";
 
 const { identifier } = Astro.params;
 
@@ -295,13 +296,10 @@ const metaDescription = shop.description
                   ))}
                 </address>
               )}
-              <p class="text-xs text-[var(--ds-text-muted)]">
+              <p class="shop-date text-[var(--ds-text-muted)]">
                 <span class="sr-only">{caption.label}</span>
-                <span
-                  class="group relative inline-flex align-middle cursor-help"
-                  aria-hidden="true"
-                >
-                  <DateIcon weight="duotone" className="size-3.5" />
+                <span class="group relative shop-date-icon cursor-help" aria-hidden="true">
+                  <DateIcon weight="duotone" />
                   <span
                     role="tooltip"
                     class="absolute bottom-full right-0 z-10 hidden w-max max-w-[min(18rem,calc(100vw-7rem))] pb-1.5 group-hover:block"

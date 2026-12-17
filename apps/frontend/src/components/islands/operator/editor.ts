@@ -8,6 +8,8 @@ import {
 
 import { descriptionTokens } from "@/lib/shop-description";
 
+import { archiveName } from "./archive-name";
+
 type Address = Pick<ShopHeadquarters, "street" | "postalCode" | "city" | "state" | "countryCode">;
 export type EditorSnapshot = Pick<
   Shop,
@@ -85,12 +87,12 @@ export async function downloadShopData(id: number, editorialToken?: string) {
   const snapshot = await operator<ExportSnapshot>(id, "export", undefined, editorialToken);
   if (snapshot.shop.id !== id) throw new Error("Unexpected shop in export");
   const { createShopArchive } = await import("./archive");
-  const archive = await createShopArchive(snapshot);
+  const archive = await createShopArchive(snapshot, editorialToken);
   const url = URL.createObjectURL(archive);
   const link = document.createElement("a");
   try {
     link.href = url;
-    link.download = `shopdaten-${id}.zip`;
+    link.download = archiveName(snapshot.exportedAt, snapshot.shop.name) + ".zip";
     document.body.append(link);
     link.click();
   } finally {

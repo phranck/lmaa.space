@@ -18,6 +18,14 @@ import {
   operatorMail,
   operatorHistory,
   operatorBounces,
+  operatorDeliveries,
+  deadLinkReports,
+  shopConcernReports,
+  submissions,
+  submissionCategories,
+  submissionHeadquarters,
+  reviewJobs,
+  reviewEvents,
 } from "../db/schema.js";
 import { operatorEditorRoutes } from "../routes/operator-editor.js";
 import { digest } from "../services/operator-access.js";
@@ -59,6 +67,14 @@ beforeEach(() => {
     operatorMail,
     operatorHistory,
     operatorBounces,
+    operatorDeliveries,
+    deadLinkReports,
+    shopConcernReports,
+    submissions,
+    submissionCategories,
+    submissionHeadquarters,
+    reviewJobs,
+    reviewEvents,
   ]) {
     fixture.exec(
       "create table " +
@@ -72,7 +88,7 @@ beforeEach(() => {
   }
   fixture.exec(`
  insert into shops(id,name,url,region,shipping,pickup,description,contact_email,visibility,is_active,created_at,updated_at,like_count,social_media,payment_methods,shop_check_notes,rejection_token,review_data)
- values (1,'One','https://shop.test','["AT"]','Post','Self','Text','owner@shop.test','public',1,'${now}','${now}',2,'[]','[]','{"brandsOrProducts":["Tea"],"focus":["private"]}','private','{"apiKey":"private"}'),
+ values (1,'One','https://shop.test','["AT"]','Post','Self','Text','owner@shop.test','public',1,'${now}','${now}',2,'[]','[]','{"brandsOrProducts":["Tea"],"focus":["Tea shop"],"companyPresentation":"Family business","internal":"private"}','private','{"apiKey":"private"}'),
  (2,'private','https://shop.test','[]','','','','other@shop.test','public',1,'${now}','${now}',1,'[]','[]',null,null,null);
  insert into shop_slugs(shop_id,slug) values(1,'one'),(2,'private');
  insert into categories(id,name,slug) values(8,'Tea','tea'),(9,'private','private');
@@ -117,9 +133,13 @@ it("exports only stored shop data, including an offline logo and empty history",
       brandsOrProducts: ["Tea"],
       logo: "data:image/webp;base64,UklGRgAAAABXRUJQ",
     },
+    submission: null,
+    reports: { deadLinks: 0, concerns: 0 },
     history: [],
   });
-  expect(JSON.stringify(data)).not.toMatch(/private|other@|digest|token|binding|revision/i);
+  expect(JSON.stringify(data)).not.toMatch(
+    /private|invitation|accepted|delivery|delivered|bounce|550|failed|other@|digest|token|binding|revision/i,
+  );
 });
 it.each(["missing", "expired", "revoked", "cross-shop", "changed", "inactive", "foreign-origin"])(
   "denies %s without disclosure",
@@ -154,7 +174,9 @@ it("orders and deduplicates own events without raw diagnostics or third-party se
  insert into operator_mail(id,shop_id,kind,outcome,created_at,recipient_digest) values
  (3,1,'approval','accepted','2026-01-01T00:00:00','private'),
  (4,1,'approval','accepted','2026-01-01T00:00:00','private'),
+ (6,1,'invitation','failed','2026-01-01T00:00:00',null),
  (5,2,'code','failed','2026-01-01T00:00:00',null);
+ insert into operator_deliveries(mail_id,delivered_at) values(3,'2026-01-03T00:00:00Z');
  insert into operator_bounces(shop_id,event_key,occurred_at,type,reason) values
  (1,'private','2026-01-02T00:00:00Z','hard','550 User unknown private@shop.test'),
  (2,'other','2026-01-01T00:00:00Z','soft','private');
@@ -163,13 +185,6 @@ it("orders and deduplicates own events without raw diagnostics or third-party se
   expect(res.status).toBe(200);
   const { data } = await res.json();
   expect(data.history).toMatchObject([
-    { type: "mail", at: "2026-01-01T00:00:00.000Z", kind: "approval", outcome: "accepted" },
-    {
-      type: "bounce",
-      at: "2026-01-02T00:00:00.000Z",
-      bounceType: "hard",
-      reason: "550 User unknown",
-    },
     {
       type: "edit",
       at: "2026-01-03T00:00:00.000Z",
@@ -183,7 +198,9 @@ it("orders and deduplicates own events without raw diagnostics or third-party se
       changes: expect.arrayContaining([{ field: "name", before: "Old", after: "One" }]),
     },
   ]);
-  expect(JSON.stringify(data)).not.toMatch(/private|other@|digest|token|binding|revision/i);
+  expect(JSON.stringify(data)).not.toMatch(
+    /private|invitation|accepted|delivery|delivered|bounce|550|failed|other@|digest|token|binding|revision/i,
+  );
 });
 it("removes nested legacy data and secrets in URL paths and queries", async () => {
   fixture.exec(`
@@ -229,4 +246,77 @@ it("keeps contact field changes private even without a recorded dashboard handov
       ],
     },
   ]);
+});
+
+it("includes stored shop facts, the approved proposal and its assessments, never mail or third-party records", async () => {
+  const criteria = {
+    independentOnlinePresence: "pass",
+    basedInEurope: "pass",
+    notALargeCompany: "unclear",
+    notAMarketplace: "pass",
+    notDropshipping: "pass",
+    notAChain: "pass",
+    notAnAffiliatePortal: "pass",
+    noFarRightTies: "pass",
+  };
+  fixture.exec(`
+ update shops set submission_id=4,needs_review=1 where id=1;
+ update shop_headquarters set address_source='Impressum', geo_source='Photon',created_at='${now}';
+ update shop_slugs set created_at='${now}';
+ insert into submissions(id,shop_name,shop_url,status,created_at,reviewed_at,description,contact_email,submitter_email,submitter_note,admin_note,feedback_sent)
+ values(4,'Original','https://old.test','approved','2025-01-01T00:00:00','2025-02-01T00:00:00','Tea house','private@old.test','private@other.test','private','private',1),
+ (5,'private','https://shop.test','approved','2025-01-01T00:00:00','2025-02-01T00:00:00','private',null,null,null,null,0);
+ insert into submission_categories values(4,8),(5,9);
+ insert into submission_headquarters(submission_id,country_code,street,notes) values(4,'AT','private','private');
+ insert into review_jobs(id,submission_id,state,verdict,created_at,synthetic,result) values
+ (10,4,'completed','onhold','${now}',0,'{"criteria":${JSON.stringify(criteria)},"companySize":{"employees":6,"revenueEur":null,"referenceYear":2025,"isEstimate":true,"assessment":"private","sources":[]},"notes":"private"}'),
+ (11,4,'failed',null,'${now}',1,null),(12,5,'failed',null,'${now}',0,null);
+ insert into review_events(job_id,event,created_at,detail) values(10,'result.enriched','${now}','private'),(10,'mail.failed','${now}','private');
+ insert into dead_link_reports(shop_id,ip_hash) values(1,'private'),(2,'private');
+ insert into shop_concern_reports(shop_id,reason,ip_hash) values(1,'private','private'),(1,'private','private');
+ insert into operator_history(shop_id,actor,created_at,changes) values(1,'editorial','${now}','{"logoBackgroundColor":{"before":"#ff0000","after":"#ffffff"}}');
+ `);
+  const { data } = await (await request()).json();
+  expect(data).toMatchObject({
+    shop: {
+      needsReview: true,
+      slugCreatedAt: now + ".000Z",
+      shopCheckNotes: { focus: ["Tea shop"], companyPresentation: "Family business" },
+      headquarters: { addressSource: "Impressum", geoSource: "Photon", createdAt: now + ".000Z" },
+    },
+    reports: { deadLinks: 1, concerns: 2 },
+    submission: {
+      id: 4,
+      status: "approved",
+      submittedAt: "2025-01-01T00:00:00.000Z",
+      approvedAt: "2025-02-01T00:00:00.000Z",
+      name: "Original",
+      description: "Tea house",
+      categories: [{ name: "Tea" }],
+      headquarters: { countryCode: "AT", street: null },
+      reviews: [
+        {
+          state: "completed",
+          verdict: "onhold",
+          criteria,
+          companySize: { employees: 6 },
+          events: [{ event: "result.enriched", at: now + ".000Z" }],
+        },
+      ],
+    },
+    history: [{ changes: [{ field: "logoBackgroundColor", before: "#ff0000", after: "#ffffff" }] }],
+  });
+  expect(JSON.stringify(data)).not.toMatch(
+    /private|feedback|failed|submitter|ipHash|adminNote|assessment|sources/,
+  );
+  fixture.exec("update submissions set status='pending' where id=4");
+  expect((await (await request()).json()).data.submission).toBeNull();
+});
+
+it("normalizes legacy category edits and never exports arbitrary nested values", async () => {
+  fixture.exec(
+    `insert into operator_history(shop_id,actor,created_at,changes) values (1,'operator','${now}','{"categories":{"before":[7,{"notes":"private"}],"after":[8]}}')`,
+  );
+  const { data } = await (await request()).json();
+  expect(data.history[0]?.changes).toEqual([{ field: "categoryIds", before: [7], after: [8] }]);
 });
