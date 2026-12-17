@@ -443,6 +443,15 @@ it("blocks only the last editorial address across a contiguous operator URL chai
   expect(state.deletions[0]).toContain("old.test");
   expect(state.deletions[0]).not.toContain(state.shop.url);
 });
+it("stops reversing URL changes at a recorded editorial assignment", async () => {
+  state.history = [
+    [{ url: { before: "https://approved.test", after: state.shop.url } }, "operator"],
+    [{ url: { before: "https://old.test", after: "https://approved.test" } }, "editorial"],
+  ];
+  expect((await post("delete", await issue())).status).toBe(200);
+  expect(state.deletions[0]).toContain("approved.test");
+  expect(state.deletions[0]).not.toContain("old.test");
+});
 it("completes self deletion without retaining addresses embedded in name, path or query", async () => {
   state.shop.name = "hidden@example.test";
   state.shop.url = "https://shop.test/hidden%40example.test?email=hidden@example.test";

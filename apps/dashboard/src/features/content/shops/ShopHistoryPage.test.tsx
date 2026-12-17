@@ -31,7 +31,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const date = "2026-01-03T11:00:00Z";
-const items = ["edit", "editorial", "self"].map((type) => ({
+const items = ["edit", "editorial", "self", "editorial-edit"].map((type) => ({
   id: type,
   shopId: 3,
   type,
@@ -47,7 +47,7 @@ const items = ["edit", "editorial", "self"].map((type) => ({
   ...(type === "editorial"
     ? { notes: "Intern", publicReason: "Geschlossen", submittedAt: date, approvedAt: date }
     : {}),
-  ...(type === "edit"
+  ...(type === "edit" || type === "editorial-edit"
     ? {
         changes: {
           contactEmail: { before: "old@example.invalid", after: "new@example.invalid" },
@@ -109,6 +109,12 @@ it("groups operator changes by save alongside editorial and operator deletions",
   expect(edit.textContent).toContain("Bücher");
   expect(edit.textContent).toContain("Alt");
   expect(edit.textContent).toContain("Neu");
+  const editorial = screen
+    .getByText("Fixture editorial-edit", { selector: "summary span" })
+    .closest("details")!;
+  expect(editorial.textContent).toContain("Änderung durch Redaktion");
+  expect(editorial.textContent).toContain("Bücher");
+  expect(editorial.textContent).not.toContain("Öffentlicher Grund");
   const deletion = screen
     .getByText("Fixture editorial", { selector: "summary span" })
     .closest("details")!;
@@ -122,6 +128,7 @@ it("groups operator changes by save alongside editorial and operator deletions",
 });
 it.each([
   ["edit", "Änderung durch Shopbetreiber"],
+  ["editorial-edit", "Änderung durch Redaktion"],
   ["editorial", "Löschung durch Redaktion"],
   ["self", "Löschung durch Shopbetreiber"],
 ])("filters by %s, paginates and clears the filter", async (type, label) => {
@@ -141,7 +148,7 @@ it.each([
     ),
   );
   fireEvent.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
-  await waitFor(() => expect(document.querySelectorAll("details")).toHaveLength(3));
+  await waitFor(() => expect(document.querySelectorAll("details")).toHaveLength(items.length));
   expect(api.get).toHaveBeenLastCalledWith("/admin/shops/history?page=1&limit=50");
 });
 it("does not fetch or render history for moderators", () => {

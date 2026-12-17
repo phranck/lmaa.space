@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "../db/client.js";
 import { HttpError, ok } from "../lib/http.js";
 import { rateLimit } from "../middleware/rate-limit.js";
-import { authorized } from "../services/operator-access.js";
+import { authorizeEditor } from "../services/editorial-access.js";
 import { confirmDeletion, requestDeletion } from "../services/operator-delete.js";
 import {
   processEditorLogo,
@@ -14,6 +14,8 @@ import {
 import { exportOperatorShop } from "../services/operator-export.js";
 import {
   clearOperatorCookies,
+  editorGuard,
+  editorSession,
   operatorError,
   operatorGuard,
   operatorId,
@@ -23,25 +25,25 @@ import {
 export const operatorEditorRoutes = new Hono<{ Variables: { requestId: string } }>();
 operatorEditorRoutes.onError(operatorError);
 
-operatorEditorRoutes.get("/:id", operatorGuard, async (c) => {
+operatorEditorRoutes.get("/:id", editorGuard, async (c) => {
   const id = operatorId(c);
-  return ok(c, await readOperatorEditor(id, operatorSession(c, id)));
+  return ok(c, await readOperatorEditor(id, editorSession(c, id)));
 });
 
-operatorEditorRoutes.post("/:id", operatorGuard, async (c) => {
+operatorEditorRoutes.post("/:id", editorGuard, async (c) => {
   const id = operatorId(c);
   const body = await c.req.json<unknown>().catch(() => null);
-  return ok(c, await saveOperatorEditor(id, operatorSession(c, id), body, c.get("requestId")));
+  return ok(c, await saveOperatorEditor(id, editorSession(c, id), body, c.get("requestId")));
 });
 
-operatorEditorRoutes.post("/:id/export", operatorGuard, async (c) => {
+operatorEditorRoutes.post("/:id/export", editorGuard, async (c) => {
   const id = operatorId(c);
   const input = z
     .object({})
     .strict()
     .safeParse(await c.req.json().catch(() => null));
   if (!input.success) throw new HttpError(422, "Ungültige Exportanfrage.", "OPERATOR_INVALID");
-  return ok(c, await exportOperatorShop(id, operatorSession(c, id)));
+  return ok(c, await exportOperatorShop(id, editorSession(c, id)));
 });
 
 const previewBody = z.object({ source: z.string().trim().min(1).max(7_000_000) }).strict();
@@ -49,7 +51,7 @@ const previewLimit = rateLimit({ max: 10, windowMs: 60_000 });
 
 operatorEditorRoutes.post(
   "/:id/logo-preview",
-  operatorGuard,
+  editorGuard,
   async (c, next) => {
     const result = await previewLimit(c, next);
     if (result?.status === 429)
@@ -58,7 +60,7 @@ operatorEditorRoutes.post(
   },
   async (c) => {
     const id = operatorId(c);
-    await db.transaction((tx) => authorized(tx, id, operatorSession(c, id)));
+    await db.transaction((tx) => authorizeEditor(tx, id, editorSession(c, id)));
     const body = previewBody.safeParse(await c.req.json<unknown>().catch(() => null));
     if (!body.success)
       throw new HttpError(
@@ -66,7 +68,7 @@ operatorEditorRoutes.post(
         "Bitte gib eine Bildadresse an oder lade ein Logo hoch.",
         "INVALID_LOGO",
       );
-    return ok(c, { logo: await processEditorLogo(id, body.data.source, operatorSession(c, id)) });
+    return ok(c, { logo: await processEditorLogo(id, body.data.source, editorSession(c, id)) });
   },
 );
 

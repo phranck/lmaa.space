@@ -151,8 +151,10 @@ export interface Shop {
   likeToken?: string;
 }
 
-/** Only the public detail response includes the latest operator edit. */
-export type PublicShopDetail = Shop & { operatorUpdatedAt: string | null };
+/** Only the public detail response includes the latest recorded edit. */
+export type PublicShopDetail = Shop & {
+  lastEdit: { actor: "editorial" | "operator"; at: string } | null;
+};
 
 /**
  * Payload for creating a new shop.

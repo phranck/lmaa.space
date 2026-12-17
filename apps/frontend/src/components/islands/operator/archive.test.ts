@@ -109,6 +109,14 @@ it("ships the three offline views with the same data and local assets", async ()
   }
 });
 
+it("labels editorial changes in the summary and details", async () => {
+  const { html } = await extract({
+    ...fixture,
+    history: [{ ...fixture.history[0], role: "editorial" }],
+  });
+  expect(html).toContain('<span class="role">Redaktion</span>');
+  expect(html).toContain("<dt>Rolle</dt><dd>Redaktion</dd>");
+});
 it("renders an empty log and treats legacy markup and external images as inert data", async () => {
   const { html } = await extract({
     ...fixture,

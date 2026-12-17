@@ -40,7 +40,7 @@ const manualReview = () =>
 async function ensureUnambiguous(tx: Tx, shop: Shop) {
   const urls = new Set([shop.url]);
   const history = await tx
-    .select({ changes: operatorHistory.changes })
+    .select({ changes: operatorHistory.changes, actor: operatorHistory.actor })
     .from(operatorHistory)
     .where(eq(operatorHistory.shopId, shop.id))
     .orderBy(desc(operatorHistory.id));
@@ -111,9 +111,9 @@ async function ensureUnambiguous(tx: Tx, shop: Shop) {
   // Only reverse uninterrupted operator changes. A different "after"
   // means the editorial team assigned a new address in between.
   let verifiedUrl = shop.url;
-  for (const { changes } of history) {
+  for (const { changes, actor } of history) {
     if (!changes.url) continue;
-    if (changes.url.after !== verifiedUrl) break;
+    if (actor === "editorial" || changes.url.after !== verifiedUrl) break;
     if (typeof changes.url.before !== "string") throw manualReview();
     verifiedUrl = changes.url.before;
   }

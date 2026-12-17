@@ -23,7 +23,8 @@ import {
 import { extractRecipientAddress } from "../lib/email-address.js";
 import { loadShopHeadquartersMap } from "../repositories/headquarters.js";
 import { safeReason } from "../repositories/operator-bounces.js";
-import { authorized, type Tx } from "./operator-access.js";
+import { authorizeEditor, type EditorSession } from "./editorial-access.js";
+import type { Tx } from "./operator-access.js";
 import { repeatKind } from "./operator-dispatch.js";
 import { templates } from "./operator-templates.js";
 
@@ -76,7 +77,7 @@ function social(input: unknown) {
 
 // Only values the shop editor can disclose, including nested objects. Historical
 // contacts can belong to previous operators and logo changes contain hashes.
-function edits(diff: OperatorDiff, contact: string) {
+function edits(diff: OperatorDiff, contact: string | null) {
   const changes: ExportChange[] = [];
   const fields: Record<string, (value: unknown) => unknown> = {
     name: text,
@@ -106,17 +107,21 @@ function edits(diff: OperatorDiff, contact: string) {
 const kinds = new Set([...Object.keys(templates), "notification", repeatKind, "reconciliation"]);
 const outcomes = new Set(["sending", "accepted", "failed", "unknown", "preview"]);
 
-async function history(tx: Tx, id: number, contact: string) {
+async function history(tx: Tx, id: number, contact: string | null) {
   const events: ExportEvent[] = [];
   const changes = await tx
-    .select({ at: operatorHistory.createdAt, diff: operatorHistory.changes })
+    .select({
+      at: operatorHistory.createdAt,
+      diff: operatorHistory.changes,
+      actor: operatorHistory.actor,
+    })
     .from(operatorHistory)
     .where(eq(operatorHistory.shopId, id))
     .orderBy(operatorHistory.id);
-  for (const { at, diff } of changes) {
+  for (const { at, diff, actor } of changes) {
     const visible = edits(diff, contact);
     if (visible.length)
-      events.push({ at: at.toISOString(), type: "edit", role: "operator", changes: visible });
+      events.push({ at: at.toISOString(), type: "edit", role: actor, changes: visible });
   }
   const mail = await tx
     .select({ at: operatorMail.createdAt, kind: operatorMail.kind, outcome: operatorMail.outcome })
@@ -156,10 +161,10 @@ async function history(tx: Tx, id: number, contact: string) {
   return [...unique.values()].sort((a, b) => a.at.localeCompare(b.at));
 }
 
-export function exportOperatorShop(id: number, session: string): Promise<ExportSnapshot> {
+export function exportOperatorShop(id: number, session: EditorSession): Promise<ExportSnapshot> {
   return db.transaction(async (tx) => {
-    const shop = await authorized(tx, id, session);
-    const contactEmail = extractRecipientAddress(shop.contactEmail)!;
+    const shop = await authorizeEditor(tx, id, session);
+    const contactEmail = extractRecipientAddress(shop.contactEmail);
     const [slug] = await tx
       .select({ slug: shopSlugs.slug })
       .from(shopSlugs)

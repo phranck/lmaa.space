@@ -23,7 +23,7 @@ export const digest = (value: string) =>
   createHmac("sha256", env.IP_HASH_SALT)
     .update("operator:" + value)
     .digest("hex");
-const binding = (shop: Shop) =>
+export const binding = (shop: Shop) =>
   digest(JSON.stringify([shop.id, shop.contactEmail, shop.visibilityChangedAt]));
 const future = (minutes: number) => new Date(Date.now() + minutes * 60000);
 export const denied = () =>
@@ -32,7 +32,7 @@ export const denied = () =>
     "Zugang ungültig oder abgelaufen. Bitte fordere einen neuen Code an.",
     "ACCESS_EXPIRED",
   );
-async function lockedPublicShop(tx: Tx, id: number) {
+export async function lockedPublicShop(tx: Tx, id: number) {
   const [shop] = await tx.select().from(shops).where(eq(shops.id, id)).for("update");
   return shop?.isActive && shop.visibility === "public" ? shop : null;
 }

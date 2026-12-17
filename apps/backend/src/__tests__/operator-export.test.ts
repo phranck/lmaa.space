@@ -148,6 +148,9 @@ it("orders and deduplicates own events without raw diagnostics or third-party se
  insert into operator_history(id,shop_id,created_at,changes) values
  (1,1,'2026-01-03T00:00:00','{"name":{"before":"Old","after":"One"},"contactEmail":{"before":"private@shop.test","after":"owner@shop.test"},"notes":{"before":"private","after":"private"}}'),
  (2,2,'2026-01-04T00:00:00','{"name":{"before":"private","after":"private"}}');
+ update operator_history set actor='operator';
+ insert into operator_history(id,shop_id,created_at,changes,actor) values
+ (3,1,'2026-01-03T00:00:00','{"name":{"before":"Old","after":"One"},"contactEmail":{"before":"private@shop.test","after":"owner@shop.test"},"notes":{"before":"private","after":"private"}}','editorial');
  insert into operator_mail(id,shop_id,kind,outcome,created_at,recipient_digest) values
  (3,1,'approval','accepted','2026-01-01T00:00:00','private'),
  (4,1,'approval','accepted','2026-01-01T00:00:00','private'),
@@ -171,6 +174,12 @@ it("orders and deduplicates own events without raw diagnostics or third-party se
       type: "edit",
       at: "2026-01-03T00:00:00.000Z",
       role: "operator",
+      changes: expect.arrayContaining([{ field: "name", before: "Old", after: "One" }]),
+    },
+    {
+      type: "edit",
+      at: "2026-01-03T00:00:00.000Z",
+      role: "editorial",
       changes: expect.arrayContaining([{ field: "name", before: "Old", after: "One" }]),
     },
   ]);

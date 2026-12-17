@@ -1700,6 +1700,31 @@ export const operatorAccess = pgTable(
   ],
 );
 
+/** Editorial access ends when the underlying dashboard session is removed. */
+export const editorialAccess = pgTable(
+  "editorial_access",
+  {
+    digest: text("digest").primaryKey(),
+    shopId: operatorShopId(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    binding: text("binding").notNull(),
+    kind: text("kind").$type<"ticket" | "session">().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (t) => [
+    index("editorial_access_shop").on(t.shopId),
+    index("editorial_access_session").on(t.sessionId),
+    index("editorial_access_expiry").on(t.expiresAt),
+    check("editorial_access_kind", sql`${t.kind} IN ('ticket', 'session')`),
+    check(
+      "editorial_access_verifiers",
+      sql`${t.digest} ~ '^[0-9a-f]{64}$' AND ${t.binding} ~ '^[0-9a-f]{64}$'`,
+    ),
+  ],
+);
+
 export const operatorProfiles = pgTable(
   "operator_profiles",
   {
@@ -1784,8 +1809,12 @@ export const operatorHistory = pgTable(
     shopId: operatorShopId(),
     changes: jsonb("changes").$type<OperatorDiff>().notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    actor: text("actor").$type<"operator" | "editorial">().notNull().default("operator"),
   },
-  (t) => [index("operator_history_shop").on(t.shopId, t.id)],
+  (t) => [
+    index("operator_history_shop").on(t.shopId, t.id),
+    check("operator_history_actor", sql`${t.actor} IN ('operator', 'editorial')`),
+  ],
 );
 
 // No foreign key to shops: this entry must survive the deletion it documents.

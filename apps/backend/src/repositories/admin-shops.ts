@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 
 import type {
@@ -12,7 +14,15 @@ import type {
 } from "@lmaa/shared";
 
 import { db } from "../db/client.js";
-import { deadLinkReports, operatorAccess, shopCategories, shops, shopSlugs } from "../db/schema.js";
+import {
+  deadLinkReports,
+  operatorAccess,
+  operatorHistory,
+  type OperatorDiff,
+  shopCategories,
+  shops,
+  shopSlugs,
+} from "../db/schema.js";
 import type { Shop as DbShop } from "../db/schema.js";
 import { HttpError } from "../lib/http.js";
 import type { HeadquartersInput } from "./headquarters.js";
@@ -269,7 +279,7 @@ export async function updateAdminShop(
 
     // Compare the original form version after waiting for any operator write.
     const [previous] = await tx
-      .select({ name: shops.name, contactEmail: shops.contactEmail, updatedAt: shops.updatedAt })
+      .select(adminShopColumns)
       .from(shops)
       .where(eq(shops.id, id))
       .for("update");
@@ -296,6 +306,29 @@ export async function updateAdminShop(
 
     let slug: string | null = null;
     if (shop) {
+      const changes: OperatorDiff = {};
+      function record(field: string, before: unknown, after: unknown) {
+        if (!isDeepStrictEqual(before, after)) changes[field] = { before, after };
+      }
+      // Only record public content. Internal review notes and contact handovers stay private.
+      for (const key of [
+        "name",
+        "url",
+        "shipping",
+        "pickup",
+        "description",
+        "socialMedia",
+        "logoBackgroundColor",
+      ] as const)
+        record(key, previous[key], shop[key]);
+      for (const key of ["region", "paymentMethods"] as const)
+        if (!isDeepStrictEqual(new Set(previous[key]), new Set(shop[key])))
+          record(key, previous[key], shop[key]);
+      record(
+        "brandsOrProducts",
+        previous.shopCheckNotes?.brandsOrProducts ?? [],
+        shop.shopCheckNotes?.brandsOrProducts ?? [],
+      );
       if (previous.contactEmail !== shop.contactEmail)
         await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
       if (previous.name !== shop.name) {
@@ -310,6 +343,16 @@ export async function updateAdminShop(
       }
 
       if (categoryIds !== undefined) {
+        const existing = await tx
+          .select({ id: shopCategories.categoryId })
+          .from(shopCategories)
+          .where(eq(shopCategories.shopId, id))
+          .orderBy(shopCategories.categoryId);
+        record(
+          "categoryIds",
+          existing.map((row) => row.id),
+          [...categoryIds].sort((a, b) => a - b),
+        );
         await tx.delete(shopCategories).where(eq(shopCategories.shopId, id));
 
         if (categoryIds.length > 0) {
@@ -320,8 +363,18 @@ export async function updateAdminShop(
       }
 
       if (headquarters !== undefined) {
+        const address = async () => {
+          const hq = (await loadShopHeadquartersMap([id], tx)).get(id);
+          if (!hq) return null;
+          const { street, postalCode, city, state, countryCode } = hq;
+          return { street, postalCode, city, state, countryCode };
+        };
+        const before = await address();
         await upsertShopHeadquarters(tx, id, headquarters);
+        record("headquarters", before, await address());
       }
+      if (Object.keys(changes).length)
+        await tx.insert(operatorHistory).values({ shopId: id, actor: "editorial", changes });
     }
 
     return shop && slug ? { ...shop, slug } : null;

@@ -7,6 +7,12 @@ import { HttpError, ok } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import { resolveClientIp } from "../middleware/rate-limit.js";
 import {
+  editorialDenied,
+  exchangeEditorTicket,
+  logoutEditorial,
+  type EditorSession,
+} from "../services/editorial-access.js";
+import {
   denied,
   limitAccess,
   login,
@@ -38,7 +44,7 @@ export const operatorError: ErrorHandler = (err, c) => {
   c.status(status);
   return c.json({ error: { code, message, errorId } });
 };
-export const operatorGuard: MiddlewareHandler = async (c, next) => {
+export const editorGuard: MiddlewareHandler = async (c, next) => {
   c.header("Cache-Control", CACHE_NONE);
   const origin = c.req.header("origin");
   const local = env.NODE_ENV !== "production" && origin === "http://localhost:3000";
@@ -50,8 +56,11 @@ export const operatorGuard: MiddlewareHandler = async (c, next) => {
     throw new HttpError(403, "Ungültiger Ursprung.", "OPERATOR_ORIGIN");
   await next();
 };
+export const operatorGuard: MiddlewareHandler = async (c, next) => {
+  if (c.req.header("authorization") !== undefined) throw editorialDenied();
+  return editorGuard(c, next);
+};
 operatorRoutes.onError(operatorError);
-operatorRoutes.use("*", operatorGuard);
 
 export function operatorId(c: Context) {
   const value = c.req.param("id") ?? "";
@@ -76,7 +85,20 @@ function readCookie(c: Context, id: number, kind: CookieKind) {
 }
 export const operatorSession = (c: Context, id: number) => readCookie(c, id, "session");
 
-operatorRoutes.post("/:id/request", async (c) => {
+export function editorSession(c: Context, id: number): EditorSession {
+  const header = c.req.header("authorization");
+  if (header === undefined) return operatorSession(c, id);
+  const match = /^Bearer ([a-f0-9]{64})$/i.exec(header);
+  if (!match) throw editorialDenied();
+  return { editorial: match[1] };
+}
+
+operatorRoutes.post("/:id/editorial", operatorGuard, async (c) => {
+  const body = await c.req.json<{ ticket?: unknown }>().catch(() => null);
+  if (typeof body?.ticket !== "string" || !/^[a-f0-9]{64}$/.test(body.ticket)) throw denied();
+  return ok(c, await exchangeEditorTicket(operatorId(c), body.ticket));
+});
+operatorRoutes.post("/:id/request", operatorGuard, async (c) => {
   const id = operatorId(c);
   await limitAccess("request", id, resolveClientIp(c.req.raw.headers));
   const challenge = secret();
@@ -84,7 +106,7 @@ operatorRoutes.post("/:id/request", async (c) => {
   writeCookie(c, id, "challenge", challenge);
   return ok(c, { ok: true });
 });
-operatorRoutes.post("/:id/verify", async (c) => {
+operatorRoutes.post("/:id/verify", operatorGuard, async (c) => {
   const id = operatorId(c);
   await limitAccess("verify", id, resolveClientIp(c.req.raw.headers));
   const challenge = readCookie(c, id, "challenge");
@@ -99,9 +121,14 @@ export function clearOperatorCookies(c: Context, id: number) {
   writeCookie(c, id, "session", "");
   writeCookie(c, id, "challenge", "");
 }
-operatorRoutes.post("/:id/logout", async (c) => {
+operatorRoutes.post("/:id/logout", editorGuard, async (c) => {
   const id = operatorId(c);
-  await logout(id, operatorSession(c, id));
+  const session = editorSession(c, id);
+  if (typeof session !== "string") {
+    await logoutEditorial(id, session.editorial);
+    return ok(c, { ok: true });
+  }
+  await logout(id, session);
   clearOperatorCookies(c, id);
   return ok(c, { ok: true });
 });

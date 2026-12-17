@@ -179,6 +179,17 @@ it("combines, sanitizes and pages edit groups and both deletion types", async ()
   });
   expect((await (await history("?page=10&limit=1")).json()).data).toEqual({ items: [], total: 3 });
 });
+it("distinguishes editorial saves from operator changes and editorial deletions", async () => {
+  fixture.exec("update operator_history set actor='editorial'");
+  const result = await history("?type=editorial-edit");
+  expect(result.status).toBe(200);
+  expect((await result.json()).data).toMatchObject({
+    total: 1,
+    items: [{ id: "editorial-edit:1", changes: { name: changes.name } }],
+  });
+  for (const type of ["edit", "editorial"])
+    expect((await (await history("?type=" + type)).json()).data.total).toBe(0);
+});
 it("searches shop names and URLs before counting and paging all event types", async () => {
   expect((await remove()).status).toBe(200);
   expect((await history("?q=market", "moderator")).status).toBe(403);

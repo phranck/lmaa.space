@@ -5,10 +5,12 @@ import { describe, expect, it } from "vitest";
 
 import { loadRepoMigrations, resolveMigrationsFolder } from "./migrations/metadata.js";
 import {
+  editorialAccess,
   operatorAccess,
   operatorHistory,
   operatorMail,
   operatorProfiles,
+  sessions,
   shops,
 } from "./schema.js";
 
@@ -26,6 +28,9 @@ describe("shop operator persistence", () => {
         (m) =>
           m === creation ||
           m === constraints ||
+          m.createdColumns.some(
+            (c) => c.tableName === "operator_history" && c.columnName === "actor",
+          ) ||
           m.tag === "0110_operator_recipient_digest" ||
           m.createdTables.includes("operator_bounces"),
       )
@@ -36,7 +41,9 @@ describe("shop operator persistence", () => {
       .split(";")
       .map((s) => s.trim())
       .filter(Boolean)) {
-      expect(statement).toMatch(/^(?:CREATE (?:TABLE|INDEX)|ALTER TABLE) "operator_/);
+      expect(statement).toMatch(
+        /^(?:CREATE (?:TABLE|INDEX)|ALTER TABLE) "(?:operator_|editorial_access)/,
+      );
     }
     const dialect = new PgDialect();
     for (const table of tables) {
@@ -81,6 +88,47 @@ describe("shop operator persistence", () => {
       "operator_access_contact",
       "operator_access_attempts",
     ]);
+  });
+});
+
+describe("editorial shop access", () => {
+  it("attributes existing history to operators and limits new entries to the two actors", () => {
+    expect(operatorHistory.actor).toMatchObject({ default: "operator", notNull: true });
+    const checks = getTableConfig(operatorHistory).checks.map(
+      (c) => new PgDialect().sqlToQuery(c.value).sql,
+    );
+    expect(checks).toContain(`"operator_history"."actor" IN ('operator', 'editorial')`);
+  });
+
+  it("ties expiring credentials only to the shop and dashboard session IDs", () => {
+    expect(editorialAccess).toBeDefined();
+    const config = getTableConfig(editorialAccess);
+    expect(editorialAccess.digest.primary).toBe(true);
+    expect(editorialAccess.expiresAt.dataType).toBe("date");
+    expect(config.columns.every((column) => column.notNull)).toBe(true);
+    expect(config.foreignKeys).toHaveLength(2);
+    for (const [source, target] of [
+      [editorialAccess.shopId, shops.id],
+      [editorialAccess.sessionId, sessions.id],
+    ] as const) {
+      const fk = config.foreignKeys.find((key) => key.reference().columns[0] === source);
+      expect(fk?.reference().foreignColumns).toHaveLength(1);
+      expect(fk?.reference().foreignColumns[0]).toBe(target);
+      expect(fk?.onDelete).toBe("cascade");
+    }
+  });
+
+  it("migrates only hashed tickets and sessions with a backwards-compatible actor default", () => {
+    const migration = migrations.find((m) => m.createdTables.includes("editorial_access"));
+    if (!migration) throw new Error("Missing editorial access migration");
+    const sql = readFileSync(migration.filePath, "utf8");
+    expect(sql).toContain(
+      `ALTER TABLE "operator_history" ADD COLUMN "actor" text DEFAULT 'operator' NOT NULL`,
+    );
+    expect(sql).toContain(`"editorial_access"."kind" IN ('ticket', 'session')`);
+    for (const column of ["digest", "binding"]) {
+      expect(sql).toContain(`"editorial_access"."${column}" ~ '^[0-9a-f]{64}$'`);
+    }
   });
 });
 

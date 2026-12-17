@@ -247,3 +247,16 @@ it("returns the locked prior state for competing publication attempts", async ()
   expect(results).toEqual(["onhold", "public"]);
   expect(await setAdminShopVisibility(99, "public")).toBeNull();
 });
+
+it("records changed dashboard content as editorial once, excluding private notes and no-op saves", async () => {
+  const update = { description: "New", shopCheckNotes: { focus: ["private"] } };
+  await updateAdminShop(1, update);
+  await updateAdminShop(1, update);
+  expect(fixture.prepare("select shop_id, actor, changes from operator_history").all()).toEqual([
+    {
+      shop_id: 1,
+      actor: "editorial",
+      changes: JSON.stringify({ description: { before: null, after: "New" } }),
+    },
+  ]);
+});

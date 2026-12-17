@@ -47,6 +47,7 @@ it("renders one read-only group, resizes, closes with Escape and retains draft a
   vi.mocked(api.get).mockResolvedValueOnce([
     {
       id: 1,
+      actor: "editorial",
       createdAt: "2026-01-01T10:00:00Z",
       changes: { categoryIds: { before: [], after: [2] }, logo: { before: true, after: true } },
     },
@@ -56,6 +57,8 @@ it("renders one read-only group, resizes, closes with Escape and retains draft a
   await screen.findByText("Logo ersetzt");
   const dialog = screen.getByRole("dialog");
   expect(dialog.textContent).toContain("Bücher");
+  expect(dialog.textContent).toContain("Änderung durch Redaktion");
+  expect(dialog.textContent).not.toContain("Shopbetreiber");
   expect(dialog.querySelectorAll("time")).toHaveLength(1);
   expect(dialog.querySelector("input,textarea")).toBeNull();
   const handle = dialog.querySelector(".cursor-nwse-resize:last-child")!;
@@ -91,12 +94,14 @@ it("keeps each social profile and its platform together before and after a chang
   vi.mocked(api.get).mockResolvedValueOnce([
     {
       id: 2,
+      actor: "operator",
       createdAt: "2026-01-01T10:00:00Z",
       changes: { socialMedia: { before: [third], after: [first, second, third] } },
     },
   ]);
   open();
   await screen.findByText("Soziale Medien");
+  expect(screen.getByText(/Änderung durch Shopbetreiber/)).toBeTruthy();
   const lists = screen.getAllByRole("list");
   expect(
     lists.map((list) =>

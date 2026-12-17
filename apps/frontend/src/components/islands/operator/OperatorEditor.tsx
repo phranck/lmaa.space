@@ -19,7 +19,7 @@ import {
   payload,
   readLogo,
   type Draft,
-  type Snapshot,
+  type EditorSnapshot,
   type Saved,
 } from "./editor";
 import { Field, ShopFields, type CategoryOption } from "./ShopFields";
@@ -29,6 +29,7 @@ const actionRow = "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-end";
 const primary = buttonBaseClass + " " + buttonFilledClass;
 const sessionAction = `${buttonBaseClass} justify-center border border-[var(--ds-btn-neutral-border)] text-[var(--ds-btn-neutral-text)] hover:border-[var(--ds-btn-neutral-hover-border)] hover:bg-[var(--ds-btn-neutral-hover-bg)] focus:ring-2 focus:ring-[var(--ds-focus-ring)] disabled:opacity-60`;
 type Stage =
+  | "editorial-ended"
   | "loading"
   | "request"
   | "code"
@@ -39,7 +40,8 @@ type Stage =
   | "deleted"
   | "uncertain";
 interface Session {
-  base: Snapshot;
+  editorial: boolean;
+  base: EditorSnapshot;
   draft: Draft;
   categories: CategoryOption[];
 }
@@ -139,7 +141,20 @@ export default function OperatorEditor({ id }: { id: number }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
+  const editorialToken = useRef<string | undefined>(undefined);
+  function endEditorial(message: string) {
+    editorialToken.current = undefined;
+    setSession(null);
+    setPreview(null);
+    setStage("editorial-ended");
+    if (message) setError(message + " Bitte erneut im Dashboard öffnen.");
+    else setNotice("Redaktionszugang beendet.");
+  }
   function expired() {
+    if (editorialToken.current) {
+      endEditorial("Der Redaktionszugang ist abgelaufen.");
+      return;
+    }
     setStage("request");
     setNotice(
       session
@@ -148,9 +163,9 @@ export default function OperatorEditor({ id }: { id: number }) {
     );
   }
   async function load() {
-    let base: Snapshot;
+    let base: EditorSnapshot;
     try {
-      base = await operator<Snapshot>(id);
+      base = await operator<EditorSnapshot>(id, "", undefined, editorialToken.current);
     } catch (reason) {
       if (reason instanceof OperatorError && reason.status === 401) {
         expired();
@@ -158,9 +173,13 @@ export default function OperatorEditor({ id }: { id: number }) {
       }
       throw reason;
     }
-    const categories = await fetchJson<CategoryOption[]>("/categories");
+    const editorial = Boolean(editorialToken.current);
+    const categories = await fetchJson<CategoryOption[]>(
+      "/categories",
+      editorial ? { credentials: "omit" } : undefined,
+    );
     const edits = session ? changes(session.base, session.draft) : {};
-    setSession({ base, categories, draft: { ...draftOf(base), ...edits } });
+    setSession({ editorial, base, categories, draft: { ...draftOf(base), ...edits } });
     setStage("edit");
     setStale(false);
     if (session)
@@ -197,6 +216,38 @@ export default function OperatorEditor({ id }: { id: number }) {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    if (location.hash.startsWith("#editorial") || history.state?.editorialShop === id) {
+      const ticket = /^#editorial=([a-f0-9]{64})$/.exec(location.hash)?.[1];
+      // Persist only the mode so reload cannot silently switch to a cookie session.
+      history.replaceState(
+        { ...history.state, editorialShop: id },
+        "",
+        location.pathname + location.search,
+      );
+      if (!ticket) {
+        endEditorial("Der Redaktionszugang ist ungültig oder abgelaufen.");
+        return;
+      }
+      void run(async () => {
+        try {
+          const result = await operator<{ token: string }>(id, "editorial", { ticket });
+          if (typeof result.token !== "string" || !/^[a-f0-9]{64}$/.test(result.token))
+            throw new Error("Invalid token");
+          editorialToken.current = result.token;
+          await load();
+        } catch (reason) {
+          endEditorial(
+            reason instanceof OperatorError
+              ? reason.status === 401
+                ? "Der Redaktionszugang ist ungültig oder abgelaufen. Fehler-ID " +
+                  reason.error.errorId
+                : reason.message
+              : "Der Redaktionszugang konnte nicht geöffnet werden.",
+          );
+        }
+      });
+      return;
+    }
     if (location.hash) {
       token.current = location.hash.slice(1);
       history.replaceState(history.state, "", location.pathname + location.search);
@@ -244,6 +295,17 @@ export default function OperatorEditor({ id }: { id: number }) {
   function logout() {
     if (dirty && !window.confirm("Ungespeicherte Eingaben verwerfen und abmelden?")) return;
     void run(async () => {
+      if (editorialToken.current) {
+        try {
+          await operator(id, "logout", undefined, editorialToken.current);
+          endEditorial("");
+        } catch {
+          endEditorial(
+            "Der lokale Redaktionszugang wurde beendet. Die Abmeldung am Server konnte nicht bestätigt werden.",
+          );
+        }
+        return;
+      }
       await operator(id, "logout");
       setSession(null);
       setPreview(null);
@@ -264,7 +326,7 @@ export default function OperatorEditor({ id }: { id: number }) {
     if (!session || busy) return;
     void run(async () => {
       try {
-        await downloadShopData(id);
+        await downloadShopData(id, editorialToken.current);
         setNotice("Der Download deiner gespeicherten Shopdaten wurde gestartet.");
       } catch (reason) {
         if (reason instanceof OperatorError) {
@@ -351,7 +413,12 @@ export default function OperatorEditor({ id }: { id: number }) {
     }
     void run(async () => {
       try {
-        const result = await operator<{ logo: string }>(id, "logo-preview", { source: logo });
+        const result = await operator<{ logo: string }>(
+          id,
+          "logo-preview",
+          { source: logo },
+          editorialToken.current,
+        );
         if (!result.logo?.startsWith("data:image/webp;base64,")) {
           setError("Die Logo-Vorschau konnte nicht geladen werden.");
           return;
@@ -385,13 +452,13 @@ export default function OperatorEditor({ id }: { id: number }) {
     if (!session) return;
     let body;
     try {
-      body = payload(session.base, session.draft);
+      body = payload(session.base, session.draft, session.editorial);
     } catch (reason) {
       setError((reason as Error).message);
       return;
     }
     try {
-      const saved = await operator<Saved>(id, "", body);
+      const saved = await operator<Saved>(id, "", body, editorialToken.current);
       setPreview(null);
       const draft = draftOf(saved);
       if (saved.contactError) {
@@ -631,11 +698,19 @@ export default function OperatorEditor({ id }: { id: number }) {
               Abmelden
             </button>
           </div>
-          <NoticeCard inset>
-            Beim Speichern werden deine Änderungen sofort veröffentlicht. Eine neue Kontaktadresse
-            gilt erst, wenn du den Link in der Bestätigungsmail öffnest und die Änderung bestätigst.
-          </NoticeCard>
-          {session.base.contactPending && (
+          {session.editorial ? (
+            <NoticeCard inset title="Redaktionsmodus">
+              Beim Speichern werden deine Änderungen sofort veröffentlicht. Die Kontaktadresse
+              kannst du nur im Dashboard ändern.
+            </NoticeCard>
+          ) : (
+            <NoticeCard inset>
+              Beim Speichern werden deine Änderungen sofort veröffentlicht. Eine neue Kontaktadresse
+              gilt erst, wenn du den Link in der Bestätigungsmail öffnest und die Änderung
+              bestätigst.
+            </NoticeCard>
+          )}
+          {!session.editorial && session.base.contactPending && (
             <div role="status">
               <NoticeCard inset title="Bestätigung ausstehend">
                 Bitte bestätige die neue E-Mail-Adresse über den Link in deinem Postfach. Bis dahin
@@ -667,6 +742,7 @@ export default function OperatorEditor({ id }: { id: number }) {
               className="operator-cards grid grid-cols-1 items-start min-w-0"
             >
               <ShopFields
+                editorial={session.editorial}
                 value={session.draft}
                 revision={session.base.revision}
                 fallback={session.base.ogImage}
@@ -692,20 +768,22 @@ export default function OperatorEditor({ id }: { id: number }) {
                   tabIndex={-1}
                   className="flex flex-wrap gap-2 sm:mr-auto rounded-control focus-visible:ring-2 focus-visible:ring-[var(--ds-focus-ring)]"
                 >
-                  <ButtonPrimitive
-                    ref={deleteTrigger}
-                    size="large"
-                    variant="danger"
-                    className="max-sm:grow max-sm:!px-2"
-                    disabled={busy || stale}
-                    onClick={() => {
-                      setError("");
-                      setNotice("");
-                      setStage("delete");
-                    }}
-                  >
-                    Eintrag löschen
-                  </ButtonPrimitive>
+                  {!session.editorial && (
+                    <ButtonPrimitive
+                      ref={deleteTrigger}
+                      size="large"
+                      variant="danger"
+                      className="max-sm:grow max-sm:!px-2"
+                      disabled={busy || stale}
+                      onClick={() => {
+                        setError("");
+                        setNotice("");
+                        setStage("delete");
+                      }}
+                    >
+                      Eintrag löschen
+                    </ButtonPrimitive>
+                  )}
                   <ButtonPrimitive
                     size="large"
                     variant="neutral"

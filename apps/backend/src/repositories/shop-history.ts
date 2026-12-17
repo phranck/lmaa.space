@@ -97,13 +97,15 @@ const editFields = new Set([
   "headquarters",
   "region",
   "shipping",
+  "pickup",
+  "logoBackgroundColor",
   "paymentMethods",
   "socialMedia",
   "description",
   "brandsOrProducts",
   "logo",
 ]);
-function changesForAdmin(changes: OperatorDiff | null) {
+export function changesForAdmin(changes: OperatorDiff | null) {
   return Object.fromEntries(
     Object.entries(changes ?? {})
       .filter(([field]) => editFields.has(field))
@@ -132,7 +134,8 @@ export async function listShopHistory({ type, q, page, limit }: ShopHistoryQuery
     Omit<ShopHistoryItem, "id"> & { eventId: number | null; total: number }
   >(sql`
   WITH events AS (
-    SELECT 'edit' AS type,h.id AS "eventId",h.created_at AS "createdAt",
+    SELECT CASE WHEN h.actor = 'editorial' THEN 'editorial-edit' ELSE 'edit' END AS type,
+      h.id AS "eventId",h.created_at AS "createdAt",
       s.id AS "shopId",s.name AS "shopName",s.url,
       NULL AS "submittedAt",NULL AS "approvedAt",NULL AS notes,NULL AS "publicReason",h.changes
     FROM operator_history h JOIN shops s ON s.id=h.shop_id
