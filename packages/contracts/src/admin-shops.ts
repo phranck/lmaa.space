@@ -188,6 +188,7 @@ export const shopDeleteBodySchema = z.object({
 
 export const shopHistoryQuerySchema = z
   .object({
+    q: z.string().trim().optional(),
     type: z.enum(["edit", "editorial", "self"]).optional(),
     page: z.coerce.number().int().min(1).max(2147483647).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(50),

@@ -12,6 +12,9 @@ function raw(path: string) {
 }
 vi.mock("./archive.css?raw", () => raw("./archive.css"));
 vi.mock("./operator.css?raw", () => raw("./operator.css"));
+vi.mock("../../../../../../packages/shared/styles/history.css?raw", () =>
+  raw("../../../../../../packages/shared/styles/history.css"),
+);
 vi.mock("@lmaa/shared/styles/tokens.css?raw", () =>
   raw("../../../../../../packages/shared/styles/tokens.css"),
 );
@@ -271,6 +274,16 @@ it.runIf(process.env.PUPPETEER_CORE && process.env.CHROME_BIN)(
               expect(result.text).toContain("Keine Einträge");
             if (id === "historie" && history.length) {
               expect(result.text).not.toContain("Brief");
+              // Cover engines that cannot interpolate between zero and intrinsic height.
+              if (width === 640) {
+                await page.evaluate(() => {
+                  const sheet = new CSSStyleSheet();
+                  sheet.insertRule(
+                    "details::details-content { interpolate-size: numeric-only !important; }",
+                  );
+                  document.adoptedStyleSheets = [sheet];
+                });
+              }
               const metrics = await page.evaluate(() => {
                 const rows = [...document.querySelectorAll("summary")];
                 const heights = new Set(rows.map((el) => el.offsetHeight));
@@ -306,13 +319,31 @@ it.runIf(process.env.PUPPETEER_CORE && process.env.CHROME_BIN)(
               );
               expect(metrics.wrap).toBe(false);
               const row = ".log details:first-child summary";
+              const checkMotion = async () => {
+                const motion = await page.evaluate(async () => {
+                  const details = document.querySelector(".log details")!;
+                  const style = getComputedStyle(details, "::details-content");
+                  const duration = style.transitionDuration;
+                  const heights = new Set<number>();
+                  const start = performance.now();
+                  do {
+                    heights.add(details.clientHeight);
+                    await new Promise(requestAnimationFrame);
+                  } while (performance.now() - start < 250);
+                  return { duration, frames: heights.size };
+                });
+                expect(motion.duration).toContain("0.2s");
+                expect(motion.frames).toBeGreaterThan(2);
+              };
               const toggle = async (selector: string) =>
                 width < 600 ? page.tap(selector) : page.click(selector);
               await toggle(row);
+              await checkMotion();
               await page.waitForSelector(".log details[open] dd", { visible: true, timeout: 1500 });
               expect(await page.evaluate(() => document.body.innerText)).toContain(longValue);
               expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
               await toggle(row + " .chevron");
+              await checkMotion();
               await page.waitForSelector(".log details[open]", { hidden: true, timeout: 1500 });
               await page.focus(row);
               await page.keyboard.press("Enter");

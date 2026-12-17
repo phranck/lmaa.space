@@ -1,0 +1,27 @@
+@media (prefers-reduced-motion: no-preference) {
+  details[data-history-entry] {
+    --history-motion: 200ms ease-in-out;
+  }
+
+  @supports selector(::details-content) {
+    details[data-history-entry]::details-content {
+      /* Keep the closing content laid out until WebKit finishes the transition. */
+      content-visibility: visible;
+      visibility: hidden;
+      display: grid;
+      overflow: clip;
+      grid-template-rows: minmax(0, 0fr);
+      opacity: 0;
+      transition:
+        grid-template-rows var(--history-motion),
+        opacity var(--history-motion),
+        visibility var(--history-motion);
+    }
+
+    details[data-history-entry][open]::details-content {
+      visibility: visible;
+      grid-template-rows: minmax(0, 1fr);
+      opacity: 1;
+    }
+  }
+}

@@ -152,7 +152,7 @@ function eventCard(event: ExportEvent) {
         `<div><dt>${label(change.field)}</dt><dd class="changes"><div><b>Vorher</b>${value(change.before)}</div><div><b>Nachher</b>${value(change.after)}</div></dd></div>`,
     ),
   ].join("");
-  return `<details><summary>${time(event.at, true)}<strong>${shortTitle}</strong><span class="context">${context}</span><span class="role">${role ?? ""}</span><span class="chevron" aria-hidden="true"></span></summary><dl class="operator-body">${body}</dl></details>`;
+  return `<details data-history-entry><summary>${time(event.at, true)}<strong>${shortTitle}</strong><span class="context">${context}</span><span class="role">${role ?? ""}</span><span class="chevron" aria-hidden="true"></span></summary><dl class="operator-body">${body}</dl></details>`;
 }
 
 function avatar(shop: Shop, logo: string | null) {

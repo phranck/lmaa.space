@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import {
   containsDeletionEmail,
@@ -119,7 +119,13 @@ function timestamp(value: string | Date) {
   return new Date(/Z$|[+-]\d\d:\d\d$/.test(value) ? value : value + "Z").toISOString();
 }
 
-export async function listShopHistory({ type, page, limit }: ShopHistoryQuery) {
+export async function listShopHistory({ type, q, page, limit }: ShopHistoryQuery) {
+  const filter = and(
+    type ? sql`type = ${type}` : undefined,
+    q
+      ? sql`(strpos(lower("shopName"), lower(${q})) > 0 OR strpos(lower(url), lower(${q})) > 0)`
+      : undefined,
+  );
   // One snapshot for both count and page, including empty pages. The original
   // operator_history row represents a whole save, not one row per field.
   const rows = await db.execute<
@@ -135,7 +141,7 @@ export async function listShopHistory({ type, page, limit }: ShopHistoryQuery) {
       d.submitted_at,d.approved_at,d.notes,d.public_reason,NULL
     FROM shop_deletions d
   ), filtered AS (
-    SELECT * FROM events ${type ? sql`WHERE type = ${type}` : sql``}
+    SELECT * FROM events ${filter ? sql`WHERE ${filter}` : sql``}
   ), page AS (
     SELECT * FROM filtered ORDER BY "createdAt" DESC,type,"eventId" DESC
     LIMIT ${limit} OFFSET ${(page - 1) * limit}

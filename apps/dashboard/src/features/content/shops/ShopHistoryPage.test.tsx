@@ -10,6 +10,9 @@ import { api } from "@/lib/api.ts";
 
 import { ShopHistoryPage } from "./ShopHistoryPage.tsx";
 
+vi.mock("@/components/ui/PageFooter.tsx", () => ({
+  PageFooter: ({ children }: { children: React.ReactNode }) => children,
+}));
 const user = vi.hoisted(() => ({ id: 1, role: "admin", locale: "de" }));
 vi.mock("@/lib/api.ts", () => ({ api: { get: vi.fn() } }));
 vi.mock("@/features/auth/AuthContext.tsx", () => ({ useAuth: () => ({ user }) }));
@@ -190,4 +193,31 @@ it("shows one page of collapsed summaries and reveals complete long values inlin
   await screen.findByText("Seite 2 / 20");
   expect(document.querySelector("summary")!.textContent).toContain(records[50].shopName);
   expect(document.querySelector("details[open]")).toBeNull();
+});
+
+it("searches all pages with the shops footer, retaining the event filter until reset", async () => {
+  open("admin", "?type=self&page=2&q=alt");
+  const input = screen.getByDisplayValue("alt") as HTMLInputElement;
+  fireEvent.keyDown(document, { key: "k", metaKey: true });
+  expect(document.activeElement).toBe(input);
+  fireEvent.change(input, { target: { value: "A & B" } });
+  await screen.findByText("Seite 1 / 2");
+  expect(api.get).toHaveBeenLastCalledWith(
+    "/admin/shops/history?type=self&q=A+%26+B&page=1&limit=50",
+  );
+  expect(document.activeElement).toBe(input);
+  fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+  await screen.findByText("Seite 2 / 2");
+  expect(api.get).toHaveBeenLastCalledWith(
+    "/admin/shops/history?type=self&q=A+%26+B&page=2&limit=50",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Suche leeren" }));
+  await screen.findByText("Seite 1 / 2");
+  expect(api.get).toHaveBeenLastCalledWith("/admin/shops/history?type=self&page=1&limit=50");
+  fireEvent.change(input, { target: { value: "example.org" } });
+  fireEvent.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
+  expect(input.value).toBe("");
+  await waitFor(() =>
+    expect(api.get).toHaveBeenLastCalledWith("/admin/shops/history?page=1&limit=50"),
+  );
 });

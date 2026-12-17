@@ -13,11 +13,9 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import type { ShopBounceFilter } from "@lmaa/shared";
 
 import { ContentUnavailableView } from "@/components/ui/ContentUnavailableView.tsx";
-import { DashboardIconButton } from "@/components/ui/DashboardButton.tsx";
-import { DashboardCombobox, DashboardInput } from "@/components/ui/DashboardControls.tsx";
+import { DashboardCombobox } from "@/components/ui/DashboardControls.tsx";
 import { type DropdownOption } from "@/components/ui/Dropdown.tsx";
 import { FilterDropdown } from "@/components/ui/FilterDropdown.tsx";
-import { PageFooter } from "@/components/ui/PageFooter.tsx";
 import { PageHeader } from "@/components/ui/PageHeader.tsx";
 import { PageBody, PageLayout } from "@/components/ui/PageLayout.tsx";
 import { type SortState } from "@/components/ui/Table.tsx";
@@ -40,6 +38,7 @@ import { getSegmentedStorageKey } from "@/lib/segmented-storage.ts";
 import { readStoredTableSort, writeStoredTableSort } from "@/lib/table-sort-storage.ts";
 
 import { useAdminShops, useShopVisibilityCounts } from "./hooks/useAdminShops.ts";
+import { ShopsFooterSearch } from "./ShopsFooterSearch.tsx";
 
 const bounceFilters: ShopBounceFilter[] = ["all", "with", "without", "hard", "soft", "corrected"];
 const bounceLabels = {
@@ -133,52 +132,6 @@ function subscribeViewport(change: () => void) {
   return () => window.removeEventListener("resize", change);
 }
 
-function ShopsFooterSearch({
-  placeholder,
-  search,
-  onSearchChange,
-}: {
-  placeholder: string;
-  search: string;
-  onSearchChange: (value: string) => void;
-}) {
-  return (
-    <PageFooter>
-      <div className="min-w-0 flex-1 flex justify-center">
-        <div className="relative w-full max-w-104">
-          <DashboardInput
-            id="shops-search"
-            type="text"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder={placeholder}
-            className="w-full pr-8"
-          />
-          {search ? (
-            <DashboardIconButton
-              aria-label="Suche leeren"
-              onClick={() => onSearchChange("")}
-              className="absolute right-1 top-1/2 -translate-y-1/2 border-transparent"
-              variant="ghost"
-            >
-              <XCircleIcon weight="duotone" className="size-3.5" />
-            </DashboardIconButton>
-          ) : (
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 text-[10px] text-[var(--ds-text-subtle)]">
-              <kbd className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded border border-[var(--ds-border)] bg-[var(--ds-surface)] px-1 font-sans leading-none">
-                &#8984;
-              </kbd>
-              <kbd className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded border border-[var(--ds-border)] bg-[var(--ds-surface)] px-1 font-sans leading-none">
-                K
-              </kbd>
-            </span>
-          )}
-        </div>
-      </div>
-    </PageFooter>
-  );
-}
-
 /**
  * Shop management route with filters and moderation actions.
  *
@@ -219,17 +172,6 @@ export function ShopsPage() {
     }),
   );
   const { categoryFilter, visibilityFilter } = filterState;
-
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "k" && e.metaKey) {
-        e.preventDefault();
-        document.getElementById("shops-search")?.focus();
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, []);
 
   useEffect(() => {
     if (urlVisibilityFilter) {
@@ -423,11 +365,7 @@ export function ShopsPage() {
         )}
       </PageBody>
 
-      <ShopsFooterSearch
-        placeholder={shopsMessages.searchPlaceholder}
-        search={search}
-        onSearchChange={setSearch}
-      />
+      <ShopsFooterSearch search={search} onSearchChange={setSearch} />
     </PageLayout>
   );
 }
