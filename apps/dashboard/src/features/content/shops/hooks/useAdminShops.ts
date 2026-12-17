@@ -13,7 +13,6 @@ import type {
 import type { ShopEditFormValue } from "@lmaa/ui/shop-edit-form";
 
 import { useAuth } from "@/features/auth/AuthContext.tsx";
-import type { ShopDeleteMode } from "@/features/content/shops/ShopDeleteReasonCard.tsx";
 import { api } from "@/lib/api.ts";
 import { toHeadquartersPayload } from "@/lib/form-payload-builders.ts";
 
@@ -154,26 +153,25 @@ export function useSaveShop(editId: number | null) {
  *
  * @returns React Query mutation.
  */
-export function useDeleteShop() {
+export function useDeleteShop(shopId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      reason,
-      wasReported,
-      mode,
-    }: {
-      id: number;
-      reason?: string;
-      wasReported?: boolean;
-      mode?: ShopDeleteMode;
-    }) =>
-      api.delete(`/admin/shops/${id}`, {
-        reason: reason ?? null,
-        wasReported: wasReported ?? false,
-        mode: mode ?? "mark_deleted",
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["shops-admin"] }),
+    gcTime: 0,
+    mutationFn: (
+      input: { wasReported: boolean } & (
+        | { mode: "mark_deleted"; reason: string }
+        | { mode: "delete"; notes?: string; publicReason?: string }
+      ),
+    ) => api.delete(`/admin/shops/${shopId}`, input),
+    onSuccess: (_, input) => {
+      for (const key of ["shops-admin", "dead-link-reports", "shop-concern-reports"])
+        void qc.invalidateQueries({ queryKey: [key] });
+      if (input.mode === "delete") {
+        void qc.invalidateQueries({ queryKey: ["shop-history"] });
+        qc.removeQueries({ queryKey: ["operator-history", shopId] });
+      }
+      qc.removeQueries({ queryKey: ["shop", shopId] });
+    },
   });
 }
 

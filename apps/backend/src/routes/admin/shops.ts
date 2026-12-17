@@ -2,16 +2,20 @@ import { type Context, Hono } from "hono";
 
 import {
   bounceFilterSchema,
+  containsDeletionEmail,
+  deletionEmailMessage,
   deleteReasonUpdateSchema,
   ogImageUpdateSchema,
   previewImageSchema,
   shopBodySchema,
   shopDeleteBodySchema,
+  shopHistoryQuerySchema,
   adminShopUpdateSchema,
   visibilityFilterSchema,
   visibilityUpdateSchema,
 } from "@lmaa/contracts";
 
+import { CACHE_NONE } from "../../lib/cache-control.js";
 import { fail, HttpError, ok } from "../../lib/http.js";
 import { logger } from "../../lib/logger.js";
 import { parseId } from "../../lib/validate.js";
@@ -22,6 +26,7 @@ import {
   getShopVisibilityCounts,
   listAdminShops,
 } from "../../repositories/admin-shops.js";
+import { listShopHistory } from "../../repositories/shop-history.js";
 import {
   changeManagedAdminShopVisibility,
   createManagedAdminShop,
@@ -90,6 +95,55 @@ shopsRoutes.get("/shops/counts", async (c) => {
   return ok(c, counts);
 });
 
+function historyFailure(c: Context<ShopEnv>, operation: "history" | "delete", error: unknown) {
+  const errorId = crypto.randomUUID();
+  const code = operation === "history" ? "SHOP_HISTORY_FAILED" : "SHOP_DELETION_FAILED";
+  const message =
+    operation === "history"
+      ? "Shop-Historie konnte nicht geladen werden."
+      : "Shop konnte nicht gelöscht werden.";
+  logger.error(
+    {
+      requestId: c.var.requestId,
+      operation: "admin.shops." + operation,
+      code,
+      errorId,
+      status: 500,
+      outcome: "failed",
+      cause: error instanceof Error ? error.name : "Unknown error",
+    },
+    "Shop history operation failed",
+  );
+  return c.json({ error: { code, errorId, message } }, 500);
+}
+
+shopsRoutes.get("/shops/history", requireAdmin, async (c) => {
+  c.header("Cache-Control", CACHE_NONE);
+  const input = shopHistoryQuerySchema.safeParse(c.req.query());
+  if (!input.success) {
+    const errorId = crypto.randomUUID();
+    const code = "INVALID_SHOP_HISTORY_QUERY";
+    logger.info(
+      {
+        requestId: c.var.requestId,
+        operation: "admin.shops.history",
+        errorId,
+        code,
+        status: 400,
+        outcome: "rejected",
+        cause: "Invalid history filter",
+      },
+      "Shop history rejected",
+    );
+    return c.json({ error: { code, errorId, message: "Invalid history filter" } }, 400);
+  }
+  try {
+    return ok(c, await listShopHistory(input.data));
+  } catch (error) {
+    return historyFailure(c, "history", error);
+  }
+});
+
 shopsRoutes.get("/shops/:id", async (c) => {
   const id = parseId(c.req.param("id"));
   if (!id) return fail(c, 400, "Invalid id");
@@ -153,16 +207,39 @@ shopsRoutes.delete(
     const id = parseId(c.req.param("id"));
     if (!id) return fail(c, 400, "Invalid id");
 
-    const { reason, wasReported, mode } = c.req.valid("json");
+    const { reason, wasReported, mode, notes, publicReason } = c.req.valid("json");
 
-    const result = await deleteManagedAdminShop(id, {
-      mode,
-      reason: reason?.trim() || null,
-      wasReported,
-      adminId: c.get("adminId") ?? null,
-    });
-    if (!result.ok) return fail(c, 404, "Shop not found");
-    return ok(c, { message: result.message });
+    if (mode === "delete" && [reason, notes, publicReason].some(containsDeletionEmail)) {
+      const errorId = crypto.randomUUID();
+      const code = "SHOP_DELETION_EMAIL";
+      logger.info(
+        {
+          requestId: c.var.requestId,
+          operation: "admin.shops.delete",
+          errorId,
+          code,
+          status: 400,
+          outcome: "rejected",
+          cause: "Email in deletion text",
+        },
+        "Shop deletion rejected",
+      );
+      return c.json({ error: { code, errorId, message: deletionEmailMessage } }, 400);
+    }
+    try {
+      const result = await deleteManagedAdminShop(id, {
+        mode,
+        notes: notes || null,
+        publicReason: publicReason || null,
+        reason: reason?.trim() || null,
+        wasReported,
+        adminId: c.get("adminId") ?? null,
+      });
+      if (!result.ok) return fail(c, 404, "Shop not found");
+      return ok(c, { message: result.message });
+    } catch (error) {
+      return historyFailure(c, "delete", error);
+    }
   },
 );
 

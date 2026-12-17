@@ -10,6 +10,7 @@ const appSettingsMocks = vi.hoisted(() => ({
   getSetting: vi.fn(),
 }));
 
+vi.mock("../repositories/shop-history.js", () => ({ deletedShopReason: async () => null }));
 vi.mock("../repositories/public.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../repositories/public.js")>();
   return { ...actual, ...repoMocks };

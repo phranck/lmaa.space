@@ -778,6 +778,13 @@
       "when": 1797474965526,
       "tag": "0110_operator_recipient_digest",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1797526440747,
+      "tag": "0111_shop_deletions",
+      "breakpoints": true
     }
   ]
 }

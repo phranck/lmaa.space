@@ -28,6 +28,8 @@ import { validateShopUrl } from "./public.js";
 interface DeleteAdminShopData {
   mode: "delete" | "mark_deleted";
   reason: string | null;
+  notes?: string | null;
+  publicReason?: string | null;
   wasReported: boolean;
   adminId: number | null;
 }
@@ -122,7 +124,10 @@ export async function deleteManagedAdminShop(id: number, data: DeleteAdminShopDa
   let found: boolean;
 
   if (data.mode === "delete") {
-    found = await permanentlyDeleteAdminShop(id);
+    found = await permanentlyDeleteAdminShop(id, {
+      notes: data.notes || data.reason,
+      publicReason: data.publicReason || null,
+    });
   } else {
     found = await markAdminShopDeleted(id, data.adminId, data.reason, data.wasReported);
   }

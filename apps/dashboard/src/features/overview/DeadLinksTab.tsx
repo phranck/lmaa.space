@@ -10,11 +10,7 @@ import { type ColumnDef, DataTable } from "@/components/ui/Table.tsx";
 import { TableActionButton } from "@/components/ui/TableActionButton.tsx";
 import { useI18n } from "@/context/I18nContext.tsx";
 import { ShopDeleteReasonCard } from "@/features/content/shops/ShopDeleteReasonCard.tsx";
-import {
-  useDeadLinkReports,
-  useDeleteShopFromDeadLinks,
-  useDismissDeadLink,
-} from "@/features/overview/hooks/useDeadLinks.ts";
+import { useDeadLinkReports, useDismissDeadLink } from "@/features/overview/hooks/useDeadLinks.ts";
 
 export function DeadLinksTab() {
   const { locale, messages } = useI18n();
@@ -25,7 +21,6 @@ export function DeadLinksTab() {
 
   const { data: reports = [], isLoading } = useDeadLinkReports();
   const dismissMutation = useDismissDeadLink();
-  const deleteMutation = useDeleteShopFromDeadLinks();
   const columns = useMemo<ColumnDef<(typeof reports)[number]>[]>(
     () => [
       {
@@ -84,14 +79,14 @@ export function DeadLinksTab() {
           <div className="flex justify-end gap-2">
             <TableActionButton
               onClick={() => dismissMutation.mutate(report.shopId)}
-              disabled={dismissMutation.isPending || deleteMutation.isPending}
+              disabled={dismissMutation.isPending}
               icon={<CheckIcon weight="duotone" className="w-3.5 h-3.5" />}
               label={submissionsMessages.deadLinks.keep}
             />
             <TableActionButton
               variant="danger"
               onClick={() => setDeleteTarget({ shopId: report.shopId, shopName: report.shopName })}
-              disabled={dismissMutation.isPending || deleteMutation.isPending}
+              disabled={dismissMutation.isPending}
               icon={<TrashIcon weight="duotone" className="w-3.5 h-3.5" />}
               label={submissionsMessages.deadLinks.delete}
             />
@@ -100,7 +95,6 @@ export function DeadLinksTab() {
       },
     ],
     [
-      deleteMutation.isPending,
       dismissMutation.isPending,
       dismissMutation.mutate,
       locale,
@@ -142,13 +136,8 @@ export function DeadLinksTab() {
         <ShopDeleteReasonCard
           shopName={deleteTarget.shopName}
           wasReported={true}
-          isPending={deleteMutation.isPending}
-          onConfirm={(reason, _wasReported, mode) => {
-            deleteMutation.mutate(
-              { shopId: deleteTarget.shopId, reason, mode },
-              { onSuccess: () => setDeleteTarget(null) },
-            );
-          }}
+          shopId={deleteTarget.shopId}
+          onSuccess={() => setDeleteTarget(null)}
           onCancel={() => setDeleteTarget(null)}
         />
       )}

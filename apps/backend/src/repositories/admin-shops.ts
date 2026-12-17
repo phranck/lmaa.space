@@ -18,6 +18,7 @@ import { HttpError } from "../lib/http.js";
 import type { HeadquartersInput } from "./headquarters.js";
 import { loadShopHeadquartersMap, upsertShopHeadquarters } from "./headquarters.js";
 import { correctedBouncePredicate } from "./operator-corrections.js";
+import { recordShopDeletion } from "./shop-history.js";
 import { shopImage } from "./shop-image.js";
 import { assignCanonicalShopSlug } from "./shop-slugs.js";
 
@@ -355,9 +356,32 @@ export async function getShopVisibilityCounts(): Promise<Record<ShopVisibility |
  * @param id - Shop id.
  * @returns Resolves when transaction has completed.
  */
-export async function permanentlyDeleteAdminShop(id: number): Promise<boolean> {
-  const [deleted] = await db.delete(shops).where(eq(shops.id, id)).returning({ id: shops.id });
-  return Boolean(deleted);
+export async function permanentlyDeleteAdminShop(
+  id: number,
+  details: { notes: string | null; publicReason: string | null },
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [shop] = await tx
+      .select({
+        id: shops.id,
+        name: shops.name,
+        url: shops.url,
+        submissionId: shops.submissionId,
+        deleteReason: shops.deleteReason,
+      })
+      .from(shops)
+      .where(eq(shops.id, id))
+      .for("update");
+    if (!shop) return false;
+    await recordShopDeletion(tx, shop, {
+      type: "editorial",
+      notes: details.notes || shop.deleteReason,
+      publicReason: details.publicReason,
+    });
+    const [deleted] = await tx.delete(shops).where(eq(shops.id, id)).returning({ id: shops.id });
+    if (!deleted) throw new Error("Missing locked shop");
+    return true;
+  });
 }
 
 /**

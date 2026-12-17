@@ -21,7 +21,7 @@ import { useI18n } from "@/context/I18nContext.tsx";
 import { ShopDeleteReasonCard } from "@/features/content/shops/ShopDeleteReasonCard.tsx";
 import { FRONTEND_URL } from "@/lib/env.ts";
 
-import { useDeleteShop, useSetShopVisibility } from "./hooks/useAdminShops.ts";
+import { useSetShopVisibility } from "./hooks/useAdminShops.ts";
 import { useShopEditorController } from "./hooks/useShopEditorController.ts";
 import { OperatorHistory } from "./OperatorHistory.tsx";
 import { ShopEditorFormContent } from "./ShopEditorFormContent.tsx";
@@ -57,7 +57,6 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
   const navigate = useNavigate();
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const visibilityMutation = useSetShopVisibility();
-  const deleteMutation = useDeleteShop();
 
   const controller = useShopEditorController({ shopId });
 
@@ -68,7 +67,7 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
   const showPutOnHold = shopVisibility === "public";
   const showReject = controller.canReject && !isRejected;
   const showEditRejection = isRejected;
-  const showDelete = !controller.isNew;
+  const showDelete = !controller.isNew && controller.operator.enabled;
   const backLabel = messages.layout.sidebar.shops;
   const returnTo =
     typeof location.state === "object" &&
@@ -98,8 +97,7 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
       </span>
     ) : null;
 
-  const isActionPending =
-    controller.isPending || visibilityMutation.isPending || deleteMutation.isPending;
+  const isActionPending = controller.isPending || visibilityMutation.isPending || showDeleteDialog;
   const shopDetailUrl =
     !controller.isNew && activeShop?.visibility === "public" && activeShop.slug
       ? `${FRONTEND_URL}/shop/${activeShop.slug}`
@@ -236,21 +234,14 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
 
       <ShopEditorRejectOverlay controller={controller} />
 
-      {showDeleteDialog && controller.activeShop && (
+      {showDelete && showDeleteDialog && controller.activeShop && (
         <ShopDeleteReasonCard
           shopName={controller.activeShop.name}
           wasReported={false}
-          isPending={deleteMutation.isPending}
-          onConfirm={(reason, wasReported, mode) => {
-            deleteMutation.mutate(
-              { id: controller.activeShop!.id, reason, wasReported, mode },
-              {
-                onSuccess: () => {
-                  setShowDeleteDialog(false);
-                  navigate(returnTo);
-                },
-              },
-            );
+          shopId={controller.activeShop.id}
+          onSuccess={() => {
+            setShowDeleteDialog(false);
+            navigate(returnTo);
           }}
           onCancel={() => setShowDeleteDialog(false)}
         />

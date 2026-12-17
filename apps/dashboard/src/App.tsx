@@ -45,6 +45,12 @@ const LandingPagePage = lazy(() =>
   })),
 );
 
+const ShopHistoryPage = lazy(() =>
+  import("@/features/content/shops/ShopHistoryPage.tsx").then((m) => ({
+    default: m.ShopHistoryPage,
+  })),
+);
+
 const ShopsPage = lazy(() =>
   import("@/features/content/shops/ShopsPage.tsx").then((m) => ({
     default: m.ShopsPage,
@@ -294,6 +300,14 @@ function AppRoutes() {
           />
           {hasAdminAccess && (
             <>
+              <Route
+                path="shop-history"
+                element={
+                  <Suspense fallback={<ContentEditorLoadingFallback />}>
+                    <ShopHistoryPage />
+                  </Suspense>
+                }
+              />
               <Route
                 path="reports"
                 element={
