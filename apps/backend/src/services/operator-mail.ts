@@ -8,6 +8,7 @@ import { getOperatorTemplate } from "../db/operator-template-keys.js";
 import { operatorMail, operatorProfiles as profiles, shops, shopSlugs } from "../db/schema.js";
 import { extractRecipientAddress } from "../lib/email-address.js";
 import { logger } from "../lib/logger.js";
+import { providerMessageDigest } from "../lib/smtp2go-id.js";
 import { getSetting } from "../repositories/app-settings.js";
 import { renderEmailTemplate } from "./email-renderer.js";
 import { sendMail, sendStagingCode, stagingCodeAllowed } from "./email.js";
@@ -52,12 +53,14 @@ async function renderOperatorMail(kind: Kind, variables: Record<string, string>)
     : renderEmailTemplate(template, variables);
 }
 
+export type InvitationDelivery = { automatic: boolean; providerMessageDigest?: string };
+
 async function dispatch(
   shop: MailShop,
   recipient: string | null,
   kind: Kind,
   variables: Record<string, string>,
-  source?: "automated-invitation",
+  delivery?: InvitationDelivery,
 ): Promise<Outcome> {
   const to = extractRecipientAddress(recipient);
   if (!to) return "failed";
@@ -85,7 +88,7 @@ async function dispatch(
   }
   const rendered = await renderOperatorMail(kind, actual);
   if (!rendered) return "failed";
-  return deliverOperatorMail(contact, to, kind, rendered, source);
+  return deliverOperatorMail(contact, to, kind, rendered, delivery);
 }
 
 export async function deliverOperatorMail(
@@ -93,7 +96,7 @@ export async function deliverOperatorMail(
   to: string,
   kind: Kind,
   rendered: { subject: string; html: string },
-  source?: "automated-invitation",
+  delivery?: InvitationDelivery,
 ): Promise<Outcome> {
   const staging = env.NODE_ENV === "development";
   const subject = rendered.subject || templates[kind][0];
@@ -106,7 +109,12 @@ export async function deliverOperatorMail(
     : await sendMail(to, subject, rendered.html, {
         errorSource: "operator-" + kind,
         onUnknown,
-        automatedOperatorInvitation: source === "automated-invitation",
+        automatedOperatorInvitation: delivery?.automatic,
+        onAcceptedId: delivery
+          ? (id) => {
+              delivery.providerMessageDigest = providerMessageDigest(id);
+            }
+          : undefined,
       });
   return accepted ? "accepted" : uncertain ? "unknown" : "failed";
 }
@@ -186,15 +194,16 @@ export async function inviteOperator(
   // The reservation commits before I/O. If persistence fails after the POST,
   // "sending" remains locked against retries until manual reconciliation.
   const { shop, recipient, rendered, shopPageUrl } = claimed;
+  const delivery: InvitationDelivery = { automatic: true };
   const outcome = await (
     rendered
-      ? deliverOperatorMail(shop, recipient, kind, rendered, "automated-invitation")
-      : dispatch(shop, shop.contactEmail, kind, { shopPageUrl }, "automated-invitation")
+      ? deliverOperatorMail(shop, recipient, kind, rendered, delivery)
+      : dispatch(shop, shop.contactEmail, kind, { shopPageUrl }, delivery)
   ).catch(() => {
     reportFailure(id, "operator." + kind);
     return "unknown" as const;
   });
-  await recordInvitation(id, kind, attemptedAt, outcome);
+  await recordInvitation(id, kind, attemptedAt, outcome, delivery.providerMessageDigest);
   return outcome;
 }
 export async function reserveInvitation(
@@ -225,9 +234,10 @@ export async function recordInvitation(
   kind: string,
   attemptedAt: Date,
   outcome: Outcome,
+  providerMessageDigest?: string,
 ) {
   await db.transaction(async (tx) => {
-    await tx.insert(operatorMail).values({ shopId: id, kind, outcome });
+    await tx.insert(operatorMail).values({ shopId: id, kind, outcome, providerMessageDigest });
     await tx
       .update(profiles)
       .set({ invitationState: outcome, invitationSent: outcome === "accepted" })

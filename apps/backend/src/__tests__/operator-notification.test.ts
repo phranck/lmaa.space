@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
 import { getTableColumns, getTableName } from "drizzle-orm";
@@ -191,8 +192,9 @@ it.each([
   expect(flags()).toEqual([0, 0]);
 });
 it("omits automatic headers on the first manual approval and manual repeats", async () => {
+  let count = 0;
   const network = vi.fn(async (_url: string, _init: RequestInit) =>
-    Response.json({ data: { succeeded: 1, failed: 0 } }),
+    Response.json({ data: { succeeded: 1, failed: 0, email_id: "fixture-" + ++count } }),
   );
   vi.stubGlobal("fetch", network);
   provider.mockImplementation(
@@ -202,6 +204,17 @@ it("omits automatic headers on the first manual approval and manual repeats", as
   expect(await preview()).toMatchObject({ repeat: true, state: "accepted" });
   expect((await call(await body())).status).toBe(200);
   expect(network).toHaveBeenCalledTimes(2);
+  const expected = [1, 2].map((n) =>
+    createHash("sha256")
+      .update("fixture-" + n)
+      .digest("hex"),
+  );
+  expect(
+    fixture
+      .prepare("select * from operator_mail order by id")
+      .all()
+      .map((row) => row.provider_message_digest),
+  ).toEqual(expected);
   for (const [, request] of network.mock.calls) {
     expect(JSON.parse(request.body as string)).not.toHaveProperty("custom_headers");
   }

@@ -10,6 +10,19 @@ const VALID_BASE = {
 };
 
 describe("envSchema", () => {
+  it("accepts a separate optional webhook token and rejects short or reused API credentials", () => {
+    const token = "a".repeat(48);
+    expect(envSchema.parse({ ...VALID_BASE, SMTP2GO_WEBHOOK_TOKEN: token })).toHaveProperty(
+      "SMTP2GO_WEBHOOK_TOKEN",
+      token,
+    );
+    for (const value of ["short", token])
+      expect(
+        envSchema.safeParse({ ...VALID_BASE, SMTP2GO_API_KEY: token, SMTP2GO_WEBHOOK_TOKEN: value })
+          .success,
+      ).toBe(false);
+  });
+
   it("requires DATABASE_URL", () => {
     const result = envSchema.safeParse({});
     expect(result.success).toBe(false);

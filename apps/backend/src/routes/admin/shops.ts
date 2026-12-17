@@ -1,6 +1,7 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 
 import {
+  bounceFilterSchema,
   deleteReasonUpdateSchema,
   ogImageUpdateSchema,
   previewImageSchema,
@@ -38,7 +39,33 @@ import {
 /**
  * Admin shop management routes (CRUD, visibility, image helpers).
  */
-export const shopsRoutes = new Hono<{ Variables: AuthVariables & { requestId: string } }>();
+type ShopEnv = { Variables: AuthVariables & { requestId: string } };
+export const shopsRoutes = new Hono<ShopEnv>();
+
+function canReadBounces(c: Context<ShopEnv>) {
+  const role = c.get("role");
+  return role === "admin" || role === "owner";
+}
+
+function rejectBounceFilter(c: Context<ShopEnv>, status: 400 | 403) {
+  const code = status === 400 ? "INVALID_BOUNCE_FILTER" : "BOUNCE_FILTER_FORBIDDEN";
+  const message =
+    status === 400 ? "Invalid bounce filter" : "Bounce filters require administrator access";
+  const errorId = crypto.randomUUID();
+  logger.info(
+    {
+      requestId: c.var.requestId,
+      operation: "admin.shops.list",
+      code,
+      errorId,
+      status,
+      outcome: "rejected",
+      cause: message,
+    },
+    "Shop filter rejected",
+  );
+  return c.json({ error: { code, message, errorId } }, status);
+}
 
 shopsRoutes.get("/shops", async (c) => {
   const visibilityFilter = c.req.query("visibility");
@@ -51,7 +78,13 @@ shopsRoutes.get("/shops", async (c) => {
   }
 
   const visibilityValue = parsedVisibility?.success ? parsedVisibility.data : undefined;
-  const rows = await listAdminShops(visibilityValue);
+  const bounce = bounceFilterSchema.safeParse(c.req.query("bounce") ?? "all");
+  if (!bounce.success) return rejectBounceFilter(c, 400);
+  const allowed = canReadBounces(c);
+  if (!allowed && bounce.data !== "all") return rejectBounceFilter(c, 403);
+  const rows = allowed
+    ? await listAdminShops(visibilityValue, bounce.data)
+    : await listAdminShops(visibilityValue);
   return ok(c, rows);
 });
 
@@ -63,7 +96,7 @@ shopsRoutes.get("/shops/counts", async (c) => {
 shopsRoutes.get("/shops/:id", async (c) => {
   const id = parseId(c.req.param("id"));
   if (!id) return fail(c, 400, "Invalid id");
-  const row = await getAdminShopById(id);
+  const row = await getAdminShopById(id, canReadBounces(c));
   if (!row) return fail(c, 404, "Shop not found");
   return ok(c, row);
 });

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -412,6 +413,19 @@ describe("operator mail", () => {
       expect(message.to).toEqual([shop.contactEmail]);
     },
   );
+  it("links automatic approval to the trimmed ID digest but never links code mail", async () => {
+    const { inviteOperator, operatorMessage } = await load();
+    const id = "1er8bV-6Tw0Mi-7h";
+    respond({ ...acceptance, email_id: " " + id + " " });
+    await inviteOperator(42, "approval");
+    respond({ ...acceptance, email_id: "code-id" });
+    await operatorMessage(shop, shop.contactEmail, "code", { code: "12345678" });
+    expect(outcomes).toEqual([
+      [42, "approval", "accepted", createHash("sha256").update(id).digest("hex")],
+      [42, "code", "accepted"],
+    ]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(id);
+  });
   it("uses the saved template for publication and keeps the campaign independent", async () => {
     const { queueInvitation, inviteOperator } = await load();
     approvalSetting = "33";

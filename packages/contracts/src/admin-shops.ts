@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { PAYMENT_METHOD_KEYS, socialMediaLinksSchema } from "@lmaa/shared";
+import { type ShopBounceFilter, PAYMENT_METHOD_KEYS, socialMediaLinksSchema } from "@lmaa/shared";
 
 import {
   defaultRegionArraySchema,
@@ -153,6 +153,14 @@ export const previewImageSchema = z.object({ url: z.string().url() });
  * Shop visibility filter schema for list endpoints.
  */
 export const visibilityFilterSchema = shopVisibilitySchema;
+
+export const bounceFilterSchema = z.enum([
+  "all",
+  "with",
+  "without",
+  "hard",
+  "soft",
+]) satisfies z.ZodType<ShopBounceFilter>;
 
 /**
  * Visibility update payload contract for mutable visibility transitions.

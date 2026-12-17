@@ -24,6 +24,7 @@ import { inspectTemplate, renderDefaultApproval } from "./operator-approval-temp
 import { repeatKind, testKind, staleAfter } from "./operator-dispatch.js";
 import {
   deliverOperatorMail,
+  type InvitationDelivery,
   productionMailEnabled,
   recordInvitation,
   reconcileInvitation,
@@ -192,17 +193,26 @@ export async function notifyOperator(
     return { shop, rendered, attemptedAt, mailId: null };
   });
   const { shop, rendered, attemptedAt, mailId } = claim;
+  const delivery: InvitationDelivery = { automatic: false };
   const outcome = await deliverOperatorMail(
     shop,
     extractRecipientAddress(shop.contactEmail)!,
     "approval",
     rendered,
+    delivery,
   ).catch(() => "unknown" as const);
-  if (mailId === null) await recordInvitation(id, "notification", attemptedAt, outcome);
+  if (mailId === null)
+    await recordInvitation(
+      id,
+      "notification",
+      attemptedAt,
+      outcome,
+      delivery.providerMessageDigest,
+    );
   else
     await db
       .update(operatorMail)
-      .set({ outcome })
+      .set({ outcome, providerMessageDigest: delivery.providerMessageDigest })
       .where(
         and(
           eq(operatorMail.shopId, id),

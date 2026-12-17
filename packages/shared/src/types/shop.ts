@@ -80,10 +80,26 @@ export interface ShopSummary {
   rejectionLongText?: string | null;
 }
 
+/** Sanitized delivery feedback for operator invitations, visible only to admins and owners. */
+export interface ShopBounce {
+  occurredAt: string;
+  type: "hard" | "soft";
+  reason: string;
+}
+
+export type ShopBounceFilter = "all" | "with" | "without" | ShopBounce["type"];
+
+interface AdminShopDelivery {
+  /** Absent for moderators. Null when no bounce was recorded. */
+  latestBounce?: ShopBounce | null;
+}
+
+export type AdminShopDetail = Shop & AdminShopDelivery;
+
 /**
  * Admin list item with enough data to open the editor without a blocking detail fetch.
  */
-export interface AdminShopListItem extends ShopSummary {
+export interface AdminShopListItem extends ShopSummary, AdminShopDelivery {
   updatedAt?: string;
   description: string;
   shipping: string;
