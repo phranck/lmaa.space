@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { IconContext } from "@phosphor-icons/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -78,12 +79,25 @@ function open(role = "admin", search = "", records?: typeof items) {
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={["/shop-history" + search]}>
         <I18nProvider>
-          <ShopHistoryPage />
+          <IconContext.Provider value={{ weight: "duotone" }}>
+            <ShopHistoryPage />
+          </IconContext.Provider>
         </I18nProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+it("sizes each disclosure icon to its grid column when the dashboard provides no icon size", async () => {
+  open();
+  await screen.findByText("Fixture edit", { selector: "summary span" });
+  const icons = document.querySelectorAll("summary > svg");
+  expect(icons).toHaveLength(items.length);
+  for (const icon of icons) {
+    expect(icon.getAttribute("width")).toBe("1em");
+    expect(icon.getAttribute("height")).toBe("1em");
+  }
+});
+
 it("groups operator changes by save alongside editorial and operator deletions", async () => {
   open();
   const edit = (await screen.findByText("Fixture edit", { selector: "summary span" })).closest(
