@@ -1779,6 +1779,14 @@ export const operatorMail = pgTable(
   ],
 );
 
+/** SMTP delivery is a separate event after provider acceptance. */
+export const operatorDeliveries = pgTable("operator_deliveries", {
+  mailId: integer("mail_id")
+    .primaryKey()
+    .references(() => operatorMail.id, { onDelete: "cascade" }),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true }).notNull(),
+});
+
 /** Final delivery failures are separate from the provider's initial acceptance. */
 export const operatorBounces = pgTable(
   "operator_bounces",

@@ -18,9 +18,10 @@ const hard = {
   occurredAt: "2026-12-17T09:00:00Z",
 } as const;
 const soft = { ...hard, type: "soft", reason: "Mailbox full" };
-const shops = [hard, soft, null].map((latestBounce, id) => ({
+const corrected = { ...hard, type: "corrected" } as const;
+const shops = [hard, soft, null, corrected].map((latestBounce, id) => ({
   id: id + 1,
-  name: ["Alpha", "Bravo", "Charlie"][id],
+  name: ["Alpha", "Bravo", "Charlie", "Delta"][id],
   url: "https://example.test",
   categories: [],
   visibility: "public",
@@ -68,6 +69,7 @@ it("labels bounced invitations without exposing provider text in the list", asyn
   await screen.findByText("Alpha");
   expect(screen.getByText("Hard Bounce")).toBeTruthy();
   expect(screen.getByText("Soft Bounce")).toBeTruthy();
+  expect(screen.getByText("Adresse korrigiert").className).toContain("--ds-badge-info-bg");
   expect(screen.queryByText(hard.reason)).toBeNull();
 });
 
@@ -94,6 +96,29 @@ it("shows the escaped failure reason in the operator section", () => {
   expect(screen.getByText(hard.reason)).toBeTruthy();
 });
 
+it("shows a pending correction without the previous failure until delivery is confirmed", () => {
+  const client = new QueryClient();
+  function section(latestBounce: typeof corrected | null) {
+    return (
+      <QueryClientProvider client={client}>
+        <I18nProvider>
+          <OperatorSection id={4} name="Delta" latestBounce={latestBounce} />
+        </I18nProvider>
+      </QueryClientProvider>
+    );
+  }
+  const view = render(section(corrected));
+  expect(screen.getByText("Adresse korrigiert").className).toContain("--ds-badge-info-bg");
+  expect(
+    screen.getByText("Die Zustellung an die neue Adresse ist noch nicht bestätigt."),
+  ).toBeTruthy();
+  expect(screen.queryByText(hard.reason)).toBeNull();
+  expect(view.container.querySelector("time")).toBeNull();
+  view.rerender(section(null));
+  expect(screen.queryByText("Adresse korrigiert")).toBeNull();
+  expect(screen.queryByText(/Zustellung an die neue Adresse/)).toBeNull();
+});
+
 it("changes the filter without losing visibility or search", async () => {
   list("?visibility=onhold&q=alpha");
   await screen.findByText("Alpha");
@@ -110,6 +135,7 @@ it("ignores bounce parameters and hides even cached badges for non-admins", asyn
   await screen.findByText("Alpha");
   expect(api.get).toHaveBeenCalledWith("/admin/shops?visibility=public");
   expect(screen.queryByText("Hard Bounce")).toBeNull();
+  expect(screen.queryByText("Adresse korrigiert")).toBeNull();
   expect(screen.queryByText("Alle Zustellstatus")).toBeNull();
 });
 

@@ -27,7 +27,7 @@ import type { Shop as DbShop } from "../db/schema.js";
 import { HttpError } from "../lib/http.js";
 import type { HeadquartersInput } from "./headquarters.js";
 import { loadShopHeadquartersMap, upsertShopHeadquarters } from "./headquarters.js";
-import { correctedBouncePredicate } from "./operator-corrections.js";
+import { effectiveBounces } from "./operator-corrections.js";
 import { recordShopDeletion } from "./shop-history.js";
 import { shopImage } from "./shop-image.js";
 import { assignCanonicalShopSlug } from "./shop-slugs.js";
@@ -75,23 +75,20 @@ export interface UpdateAdminShopData {
 function bounceProjection(enabled: boolean) {
   if (!enabled) return { select: sql``, join: sql``, group: sql`` };
   return {
-    select: sql`CASE WHEN b.event_key IS NOT NULL THEN json_build_object(
+    select: sql`CASE WHEN b.shop_id IS NOT NULL THEN json_build_object(
       'occurredAt', to_char(b.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
       'type', b.type, 'reason', b.reason
     ) END AS "latestBounce",`,
-    join: sql`LEFT JOIN operator_bounces b ON b.event_key = (
-      SELECT e.event_key FROM operator_bounces e WHERE e.shop_id = s.id
-      ORDER BY e.occurred_at DESC, e.event_key DESC LIMIT 1
-    )`,
-    group: sql`, b.event_key`,
+    join: sql`LEFT JOIN ${effectiveBounces} b ON b.shop_id = s.id`,
+    group: sql`, b.shop_id, b.occurred_at, b.type, b.reason`,
   };
 }
 
 function bounceCondition(filter?: ShopBounceFilter) {
-  if (filter === "corrected") return correctedBouncePredicate(sql`s.id`, sql`s.contact_email`);
-  if (filter === "with") return sql`b.event_key IS NOT NULL`;
-  if (filter === "without") return sql`b.event_key IS NULL`;
-  if (filter === "hard" || filter === "soft") return sql`b.type = ${filter}`;
+  if (filter === "with") return sql`b.shop_id IS NOT NULL`;
+  if (filter === "without") return sql`b.shop_id IS NULL`;
+  if (filter === "hard" || filter === "soft" || filter === "corrected")
+    return sql`b.type = ${filter}`;
   return undefined;
 }
 

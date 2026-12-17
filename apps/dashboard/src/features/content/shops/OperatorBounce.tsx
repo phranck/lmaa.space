@@ -12,6 +12,24 @@ export function OperatorBounce({
 }) {
   const { locale } = useI18n();
   if (!bounce) return null;
+  if (bounce.type === "corrected") {
+    const badge = (
+      <Badge colorClass={BADGE_TONES.info} className="shrink-0">
+        {locale === "de" ? "Adresse korrigiert" : "Address corrected"}
+      </Badge>
+    );
+    if (!details) return badge;
+    return (
+      <div className="space-y-1">
+        {badge}
+        <p>
+          {locale === "de"
+            ? "Die Zustellung an die neue Adresse ist noch nicht bestätigt."
+            : "Delivery to the new address has not yet been confirmed."}
+        </p>
+      </div>
+    );
+  }
   const hard = bounce.type === "hard";
   const badge = (
     <Badge colorClass={hard ? BADGE_TONES.danger : BADGE_TONES.pending} className="shrink-0">

@@ -12,6 +12,7 @@ import {
   adminUsers,
   categories,
   operatorBounces,
+  operatorDeliveries,
   operatorMail,
   operatorProfiles,
   shopCategories,
@@ -20,6 +21,8 @@ import {
   shopSlugs,
 } from "../db/schema.js";
 import type { AuthVariables } from "../middleware/auth.js";
+import { installCorrectionFunctions } from "../repositories/operator-corrections.fixture.js";
+import { recipientDigest } from "../repositories/operator-corrections.js";
 import { shopsRoutes } from "../routes/admin/shops.js";
 
 vi.mock("../db/client.js", () => ({ db: {} }));
@@ -71,6 +74,7 @@ const execute = vi.fn(async (query: SQL) => {
 });
 beforeEach(() => {
   fixture = new DatabaseSync(":memory:");
+  installCorrectionFunctions(fixture);
   fixture.function("to_char", (value, _pattern) => value);
   for (const table of [
     shops,
@@ -80,6 +84,7 @@ beforeEach(() => {
     shopReminders,
     shopSlugs,
     operatorBounces,
+    operatorDeliveries,
     operatorMail,
     operatorProfiles,
   ]) {
@@ -166,11 +171,10 @@ it("accepts corrected only for admins and owners and excludes unverified histori
   const denied = await app.request("/shops?bounce=corrected", { headers: { role: "moderator" } });
   expect(denied.status).toBe(403);
   expect(execute).not.toHaveBeenCalled();
-  const { installCorrectionFunctions } =
-    await import("../repositories/operator-corrections.fixture.js");
-  installCorrectionFunctions(fixture);
   expect(await data("?bounce=corrected")).toEqual([]);
-  const { recipientDigest } = await import("../repositories/operator-corrections.js");
+});
+
+function correctedShop() {
   fixture.exec(`
     update shops set contact_email='verified@example.test', is_active=1;
     insert into shop_slugs(shop_id,slug,canonical) values(1,'shop',1);
@@ -179,13 +183,84 @@ it("accepts corrected only for admins and owners and excludes unverified histori
       values(99,1,'invitation','accepted','2026-12-16T19:00:00.000Z','${recipientDigest("old@example.test")}');
     update operator_bounces set mail_id=99 where event_key='${"12".repeat(32)}';
   `);
-  const matches = await data("?bounce=corrected&visibility=public", "owner");
-  expect(matches).toEqual([expect.objectContaining({ id: 1, latestBounce: latest })]);
-  expect(await data("?bounce=corrected&visibility=onhold")).toEqual([]);
-  fixture.exec(`insert into operator_mail(id,shop_id,kind,outcome,created_at,recipient_digest)
-    values(100,1,'notification-repeat','accepted','2026-12-17T19:00:00.000Z','${recipientDigest("verified@example.test")}')`);
-  expect(await data("?bounce=corrected")).toEqual([]);
-  expect((await data("?bounce=with"))[0].latestBounce).toEqual(latest);
+}
+
+async function expectStatus(type: string | null) {
+  const expected = type ? { ...latest, type } : null;
+  expect.soft((await data("/1")).latestBounce).toEqual(expected);
+  expect.soft((await data("", "owner"))[0].latestBounce).toEqual(expected);
+  for (const filter of ["corrected", "hard", "soft", "with", "without"]) {
+    const matches = await data("?bounce=" + filter + "&visibility=public");
+    const included = filter === type || filter === (type ? "with" : "without");
+    expect
+      .soft(
+        matches.some((shop: { id: number }) => shop.id === 1),
+        filter,
+      )
+      .toBe(included);
+  }
+}
+
+function repeat(id: number, address = "verified@example.test") {
+  fixture
+    .prepare(
+      "insert into operator_mail(id,shop_id,kind,outcome,recipient_digest) values(?,1,'notification-repeat','accepted',?)",
+    )
+    .run(id, recipientDigest(address));
+}
+
+function deliver(id: number) {
+  fixture.prepare("insert into operator_deliveries values(?,'2026-12-19T00:00:00Z')").run(id);
+}
+
+it("keeps the corrected status through acceptance until confirmed delivery", async () => {
+  correctedShop();
+  await expectStatus("corrected");
+  repeat(100);
+  await expectStatus("corrected");
+  deliver(100);
+  await expectStatus(null);
+  expect(fixture.prepare("select count(*) as n from operator_bounces").get()).toEqual({ n: 4 });
+});
+
+it("resolves same-recipient retries only after delivery and never clears unlinked bounces", async () => {
+  expect.hasAssertions();
+  correctedShop();
+  fixture.exec("update shops set contact_email='Old <OLD@example.test>' where id=1");
+  repeat(100, "old@example.test");
+  await expectStatus("soft");
+  deliver(100);
+  await expectStatus(null);
+  fixture.exec("update operator_bounces set mail_id=null");
+  await expectStatus("soft");
+});
+
+it("keeps a newer bounce despite late older callbacks or contradictory delivery", async () => {
+  correctedShop();
+  repeat(100);
+  deliver(100);
+  repeat(101);
+  fixture.exec("update operator_bounces set mail_id=99 where shop_id=1");
+  fixture.exec(
+    "insert into operator_bounces(event_key,shop_id,occurred_at,type,reason,mail_id) values ('new',1,'2026-12-16T19:00:00.000Z','hard','Unknown',101)",
+  );
+  expect((await data("/1")).latestBounce).toMatchObject({ type: "hard", reason: "Unknown" });
+  deliver(101);
+  expect((await data("?bounce=hard"))[0].latestBounce).toMatchObject({
+    type: "hard",
+    reason: "Unknown",
+  });
+});
+
+it("ignores delivery to a different address or for a different shop", async () => {
+  expect.hasAssertions();
+  correctedShop();
+  repeat(100, "other@example.test");
+  deliver(100);
+  repeat(101);
+  fixture.exec("update operator_mail set shop_id=2 where id=101");
+  deliver(101);
+  await expectStatus("corrected");
 });
 
 it("omits historical review fields from both shop projections", async () => {

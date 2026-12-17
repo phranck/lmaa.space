@@ -83,14 +83,14 @@ export interface ShopSummary {
 /** Sanitized delivery feedback for operator invitations, visible only to admins and owners. */
 export interface ShopBounce {
   occurredAt: string;
-  type: "hard" | "soft";
+  type: "hard" | "soft" | "corrected";
   reason: string;
 }
 
-export type ShopBounceFilter = "all" | "with" | "without" | "corrected" | ShopBounce["type"];
+export type ShopBounceFilter = "all" | "with" | "without" | ShopBounce["type"];
 
 interface AdminShopDelivery {
-  /** Absent for moderators. Null when no bounce was recorded. */
+  /** Absent for moderators. Null when no unresolved bounce remains. */
   latestBounce?: ShopBounce | null;
 }
 
