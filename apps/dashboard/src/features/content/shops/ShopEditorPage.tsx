@@ -3,7 +3,6 @@ import {
   ArrowSquareOutIcon,
   FileTextIcon,
   HeartIcon,
-  SealCheckIcon,
   TrashIcon,
   XCircleIcon,
 } from "@phosphor-icons/react";
@@ -22,7 +21,7 @@ import { useI18n } from "@/context/I18nContext.tsx";
 import { ShopDeleteReasonCard } from "@/features/content/shops/ShopDeleteReasonCard.tsx";
 import { FRONTEND_URL } from "@/lib/env.ts";
 
-import { useAcceptShopReview, useDeleteShop, useSetShopVisibility } from "./hooks/useAdminShops.ts";
+import { useDeleteShop, useSetShopVisibility } from "./hooks/useAdminShops.ts";
 import { useShopEditorController } from "./hooks/useShopEditorController.ts";
 import { OperatorHistory } from "./OperatorHistory.tsx";
 import { ShopEditorFormContent } from "./ShopEditorFormContent.tsx";
@@ -59,7 +58,6 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const visibilityMutation = useSetShopVisibility();
   const deleteMutation = useDeleteShop();
-  const acceptReviewMutation = useAcceptShopReview();
 
   const controller = useShopEditorController({ shopId });
 
@@ -71,7 +69,6 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
   const showReject = controller.canReject && !isRejected;
   const showEditRejection = isRejected;
   const showDelete = !controller.isNew;
-  const showAcceptReview = !controller.isNew && controller.activeShop?.needsReview === true;
   const backLabel = messages.layout.sidebar.shops;
   const returnTo =
     typeof location.state === "object" &&
@@ -102,10 +99,7 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
     ) : null;
 
   const isActionPending =
-    controller.isPending ||
-    visibilityMutation.isPending ||
-    deleteMutation.isPending ||
-    acceptReviewMutation.isPending;
+    controller.isPending || visibilityMutation.isPending || deleteMutation.isPending;
   const shopDetailUrl =
     !controller.isNew && activeShop?.visibility === "public" && activeShop.slug
       ? `${FRONTEND_URL}/shop/${activeShop.slug}`
@@ -211,21 +205,6 @@ function ResolvedShopEditorPage({ shopId }: { shopId: number | "new" }) {
                 icon={<TrashIcon weight="duotone" className="size-3.5" />}
               >
                 {controller.shopsMessages.table.delete}
-              </EditorToolbarButton>
-            )}
-
-            {showAcceptReview && (
-              <EditorToolbarButton
-                onClick={() =>
-                  acceptReviewMutation.mutate(controller.activeShop!.id, {
-                    onSuccess: () => navigate(returnTo),
-                  })
-                }
-                disabled={isActionPending}
-                variant="review"
-                icon={<SealCheckIcon weight="duotone" className="size-3.5" />}
-              >
-                {controller.shopsMessages.editCard.acceptReview}
               </EditorToolbarButton>
             )}
 

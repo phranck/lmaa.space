@@ -14,7 +14,6 @@ import { recipientDigest } from "../repositories/operator-corrections.js";
 import { renderEmailTemplate } from "./email-renderer.js";
 import { sendMail, sendStagingCode, stagingCodeAllowed } from "./email.js";
 import { renderDefaultApproval, renderOperatorApproval } from "./operator-approval-template.js";
-import { renderCampaignTemplate, type CampaignSelection } from "./operator-campaign-template.js";
 import { staleAfter, testKind } from "./operator-dispatch.js";
 import { templates } from "./operator-templates.js";
 
@@ -141,7 +140,7 @@ export async function operatorMessage(
   kind: Kind,
   variables: Record<string, string> = {},
 ): Promise<Outcome> {
-  // Approval and campaign calls must always pass through the same reservation.
+  // Automated listing messages must always pass through the same reservation.
   if (kind === "approval" || kind === "invitation")
     return (await inviteOperator(shop.id, kind)) ?? "failed";
   const outcome = await dispatch(shop, recipient, kind, variables).catch(() => {
@@ -156,12 +155,7 @@ function activePublicShop() {
   return and(eq(shops.visibility, "public"), eq(shops.isActive, true));
 }
 
-export async function inviteOperator(
-  id: number,
-  kind: "approval" | "invitation" = "invitation",
-  retry = false,
-  reviewed?: { at: Date | null; template?: CampaignSelection },
-) {
+export async function inviteOperator(id: number, kind: "approval" | "invitation" = "invitation") {
   if (!productionMailEnabled()) return;
   const attemptedAt = new Date();
   const claimed = await db.transaction(async (tx) => {
@@ -180,32 +174,22 @@ export async function inviteOperator(
     const recipient = extractRecipientAddress(shop?.contactEmail);
     if (!shop || !recipient) return;
     const shopPageUrl = new URL("/shop/" + shop.slug, env.FRONTEND_URL).href;
-    const rendered =
-      kind === "invitation" && reviewed?.template
-        ? await renderCampaignTemplate(tx, reviewed.template, {
-            shopName: shop.name,
-            shopPageUrl,
-            editorUrl: new URL("/edit-shop/" + shop.id, env.FRONTEND_URL).href,
-          })
-        : null;
-    const claim = await reserveInvitation(tx, id, attemptedAt, retry, reviewed);
+    const claim = await reserveInvitation(tx, id, attemptedAt, false);
     if (!claim) return;
     const mailId = await reserveOperatorMail(tx, id, kind, recipient, attemptedAt);
-    return { shop, recipient, rendered, shopPageUrl, mailId };
+    return { shop, shopPageUrl, mailId };
   });
   if (!claimed) return;
   // The reservation commits before I/O. If persistence fails after the POST,
   // "sending" remains locked against retries until manual reconciliation.
-  const { shop, recipient, rendered, shopPageUrl } = claimed;
+  const { shop, shopPageUrl } = claimed;
   const delivery: InvitationDelivery = { automatic: true };
-  const outcome = await (
-    rendered
-      ? deliverOperatorMail(shop, recipient, kind, rendered, delivery)
-      : dispatch(shop, shop.contactEmail, kind, { shopPageUrl }, delivery)
-  ).catch(() => {
-    reportFailure(id, "operator." + kind);
-    return "unknown" as const;
-  });
+  const outcome = await dispatch(shop, shop.contactEmail, kind, { shopPageUrl }, delivery).catch(
+    () => {
+      reportFailure(id, "operator." + kind);
+      return "unknown" as const;
+    },
+  );
   await recordInvitation(id, claimed.mailId, attemptedAt, outcome, delivery.providerMessageDigest);
   return outcome;
 }
@@ -214,7 +198,6 @@ export async function reserveInvitation(
   id: number,
   attemptedAt: Date,
   retry: boolean,
-  reviewed?: { at: Date | null },
 ) {
   await tx.insert(profiles).values({ shopId: id }).onConflictDoNothing();
   const [claim] = await tx
@@ -224,7 +207,6 @@ export async function reserveInvitation(
       and(
         eq(profiles.shopId, id),
         eq(profiles.invitationSent, false),
-        reviewed?.at ? eq(profiles.attemptedAt, reviewed.at) : undefined,
         inArray(profiles.invitationState, retry ? ["failed"] : ["pending", "preview"]),
       ),
     )
@@ -297,36 +279,6 @@ export async function recordInvitation(
 
 export function queueInvitation(id: number, kind: "approval" | "invitation" = "approval") {
   void inviteOperator(id, kind).catch(() => reportFailure(id, "operator.invite"));
-}
-
-export async function campaign() {
-  if (env.NODE_ENV !== "production") return [];
-  const rows = await db
-    .select({
-      id: shops.id,
-      name: shops.name,
-      url: shops.url,
-      email: shops.contactEmail,
-      slug: shopSlugs.slug,
-      state: profiles.invitationState,
-      at: profiles.attemptedAt,
-    })
-    .from(shops)
-    .leftJoin(profiles, eq(profiles.shopId, shops.id))
-    .leftJoin(shopSlugs, eq(shopSlugs.shopId, shops.id))
-    .where(activePublicShop())
-    .orderBy(shops.id);
-  return rows.map(({ id, name, email, slug, state, at }) => {
-    const status = () => {
-      if (state === "sending")
-        return at && Date.now() - at.getTime() > staleAfter ? "unknown" : "sending";
-      if (state === "unknown" || state === "accepted") return state;
-      if (!extractRecipientAddress(email)) return "missing";
-      if (!slug) return "skipped";
-      return state === "failed" ? "failed" : "pending";
-    };
-    return { id, name, at, state: status() };
-  });
 }
 
 // Never infer non-delivery from elapsed time. The administrator must confirm

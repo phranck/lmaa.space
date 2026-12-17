@@ -78,7 +78,6 @@ export const shopUpdateSchema = z.object({
   socialMedia: socialMediaLinksSchema,
   paymentMethods: paymentMethodsSchema.optional(),
   logoBackgroundColor: logoBackgroundColorSchema,
-  needsReview: z.boolean().optional(),
 });
 
 /** The dashboard sends a full form. Operator edits use a separate revision. */
@@ -130,19 +129,8 @@ const shopJsonSchema = z.object({
     .optional(),
 });
 
-/**
- * Shared shopJson schema used by both shop and submission import routes.
- */
+/** Shop JSON accepted by the submission import route. */
 export { shopJsonSchema };
-
-/**
- * Shopcheck review-results import payload for bulk shop updates.
- * Each entry is a raw shopJson object produced by the shopcheck tool,
- * identified by shopId for direct matching.
- */
-export const shopcheckImportSchema = z.array(
-  shopJsonSchema.extend({ shopId: z.number().int().positive() }),
-);
 
 /**
  * URL preview payload contract used to validate and fetch OG previews.

@@ -19,13 +19,8 @@ import { extractRecipientAddress } from "../lib/email-address.js";
 import { HttpError } from "../lib/http.js";
 import { getSetting } from "../repositories/app-settings.js";
 import { listEmailTemplates } from "../repositories/email-templates.js";
-import {
-  listCorrectedInvitations,
-  type CorrectedInvitation,
-} from "../repositories/operator-corrections.js";
 import { digest, type Tx } from "./operator-access.js";
 import { inspectTemplate, renderDefaultApproval } from "./operator-approval-template.js";
-import { renderCampaignTemplate, type CampaignSelection } from "./operator-campaign-template.js";
 import { repeatKind, testKind, staleAfter } from "./operator-dispatch.js";
 import {
   deliverOperatorMail,
@@ -67,7 +62,7 @@ async function snapshot(id: number, tx?: Tx) {
       : stagingCodeAllowed(shop)
         ? "staging"
         : "preview";
-  // Imported batch history must not influence staging status or confirmations.
+  // Imported invitation history must not influence staging status or confirmations.
   const [profile] =
     mode === "staging"
       ? []
@@ -76,7 +71,7 @@ async function snapshot(id: number, tx?: Tx) {
           .from(operatorProfiles)
           .where(eq(operatorProfiles.shopId, id));
   const invited = profile?.state === "accepted";
-  // A test or a repeat must never change the batch flag, even on failure.
+  // A test or a repeat must never change the invitation flag, even on failure.
   const kind = mode === "staging" ? testKind : invited ? repeatKind : null;
   const [last] = kind
     ? await reader
@@ -199,101 +194,15 @@ export async function notifyOperator(
     );
     return { shop, recipient: current.recipient, rendered, attemptedAt, mailId, first: !kind };
   });
-  return sendNotification(claim, false);
-}
-
-async function sendNotification(
-  claim: {
-    shop: Snapshot["shop"];
-    recipient: string;
-    rendered: { subject: string; html: string };
-    attemptedAt: Date;
-    mailId: number;
-    first: boolean;
-  },
-  automatic: boolean,
-) {
   const { shop, recipient, rendered, mailId, attemptedAt, first } = claim;
-  const delivery: InvitationDelivery = { automatic };
-  const outcome = await deliverOperatorMail(
-    shop,
-    recipient,
-    automatic ? "invitation" : "approval",
-    rendered,
-    delivery,
-  ).catch(() => "unknown" as const);
+  const delivery: InvitationDelivery = { automatic: false };
+  const outcome = await deliverOperatorMail(shop, recipient, "approval", rendered, delivery).catch(
+    () => "unknown" as const,
+  );
   if (first)
     await recordInvitation(shop.id, mailId, attemptedAt, outcome, delivery.providerMessageDigest);
   else await finishOperatorMail(db, shop.id, mailId, outcome, delivery.providerMessageDigest);
   return outcome;
-}
-
-export function correctedConfirmation(
-  adminId: number,
-  row: CorrectedInvitation,
-  selection: CampaignSelection,
-) {
-  return digest(
-    JSON.stringify([
-      "corrected-v1",
-      adminId,
-      row.shopId,
-      row.name,
-      row.recipient,
-      row.eventKey,
-      row.mailId,
-      row.lastAttemptId,
-      selection.templateId,
-      selection.revision,
-      env.FRONTEND_URL,
-    ]),
-  );
-}
-
-export async function notifyCorrectedOperator(
-  id: number,
-  adminId: number,
-  input: CampaignSelection & { confirmation: string },
-) {
-  if (
-    !productionMailEnabled() ||
-    process.env.LOCAL_STAGING === "true" ||
-    process.env.OPERATOR_CAMPAIGN_ENABLED !== "true"
-  )
-    throw new HttpError(403, "Kampagne gesperrt.", "CAMPAIGN_DISABLED");
-  const claim = await db.transaction(async (tx) => {
-    const current = await snapshot(id, tx);
-    const { shop, recipient, state, kind } = current;
-    const [row] = await listCorrectedInvitations(tx, id);
-    if (
-      kind !== repeatKind ||
-      state === "sending" ||
-      state === "unknown" ||
-      !row ||
-      row.shopId !== id ||
-      row.name !== shop.name ||
-      row.recipient !== recipient ||
-      !/^[a-f0-9]{64}$/.test(input.confirmation) ||
-      !timingSafeEqual(
-        Buffer.from(input.confirmation, "hex"),
-        Buffer.from(correctedConfirmation(adminId, row, input), "hex"),
-      )
-    )
-      throw new HttpError(
-        409,
-        "Bitte prüfe die korrigierte Adresse und die Vorschau erneut.",
-        "CAMPAIGN_STALE",
-      );
-    const rendered = await renderCampaignTemplate(tx, input, {
-      shopName: shop.name,
-      shopPageUrl: new URL("/shop/" + shop.slug, env.FRONTEND_URL).href,
-      editorUrl: new URL("/edit-shop/" + id, env.FRONTEND_URL).href,
-    });
-    const attemptedAt = new Date();
-    const mailId = await reserveOperatorMail(tx, id, repeatKind, recipient, attemptedAt);
-    return { shop, recipient, rendered, attemptedAt, mailId, first: false };
-  });
-  return sendNotification(claim, true);
 }
 
 // Reconciliation records a provider finding. It never schedules a message.

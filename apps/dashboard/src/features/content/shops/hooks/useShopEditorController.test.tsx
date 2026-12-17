@@ -149,3 +149,24 @@ it.each([null, "https://original.test/og.jpg"])(
     );
   },
 );
+
+it("uses persisted shop values and notes even if an old response contains staged edits", () => {
+  const client = new QueryClient();
+  const shop = {
+    id: 1,
+    name: "Published",
+    url: "https://shop.example.test",
+    categories: [],
+    shopCheckNotes: { focus: ["Original"] },
+    needsReview: true,
+    reviewData: { name: "Staged", notes: { focus: ["Unpublished"] } },
+  };
+  client.setQueryData(["shop", 1, auth.user.id, auth.user.role], shop);
+  const { result } = renderHook(() => useShopEditorController({ shopId: 1 }), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  expect(result.current.form.name).toBe(shop.name);
+  expect(result.current.form.shopCheckNotes).toEqual(shop.shopCheckNotes);
+});

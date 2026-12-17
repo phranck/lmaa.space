@@ -6,14 +6,12 @@ vi.mock("../config/env.js", () => ({
 }));
 
 const serviceMocks = vi.hoisted(() => ({
-  acceptShopReview: vi.fn(),
   changeManagedAdminShopVisibility: vi.fn(),
   createManagedAdminShop: vi.fn(),
   deleteManagedAdminShop: vi.fn(),
   previewAdminShopImage: vi.fn(),
   refetchAdminShopImage: vi.fn(),
   setManagedAdminShopOgImage: vi.fn(),
-  stageShopReviewData: vi.fn(),
   updateManagedAdminShop: vi.fn(),
   updateManagedAdminShopDeleteReason: vi.fn(),
 }));
@@ -209,33 +207,26 @@ describe("shopsRoutes", () => {
     });
   });
 
-  describe("POST /shops/:id/accept-review", () => {
-    it("accepts review and returns shop", async () => {
-      serviceMocks.acceptShopReview.mockResolvedValue({
-        ok: true,
-        shop: { id: 1, name: "Updated" },
-      });
-
-      const res = await app.request("/shops/1/accept-review", { method: "POST" });
-
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ data: { id: 1, name: "Updated" } });
+  it.each(["/shops/import", "/shops/1/accept-review"])("does not expose POST %s", async (path) => {
+    const res = await app.request(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify([{ shopId: 1 }]),
     });
+    expect(res.status).toBe(404);
+  });
 
-    it("returns 400 when no review data", async () => {
-      serviceMocks.acceptShopReview.mockResolvedValue({ ok: false, reason: "no_review_data" });
-
-      const res = await app.request("/shops/1/accept-review", { method: "POST" });
-
-      expect(res.status).toBe(400);
+  it("only forwards editable shop fields from legacy review payloads", async () => {
+    serviceMocks.updateManagedAdminShop.mockResolvedValue({ ok: true, shop: { id: 1 } });
+    const res = await app.request("/shops/1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "Updated", needsReview: true, reviewData: {} }),
     });
-
-    it("returns 404 when shop not found", async () => {
-      serviceMocks.acceptShopReview.mockResolvedValue({ ok: false, reason: "not_found" });
-
-      const res = await app.request("/shops/99/accept-review", { method: "POST" });
-
-      expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+    expect(serviceMocks.updateManagedAdminShop).toHaveBeenCalledWith(1, {
+      description: "Updated",
+      socialMedia: [],
     });
   });
 });

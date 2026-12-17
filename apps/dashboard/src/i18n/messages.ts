@@ -188,7 +188,6 @@ export interface DashboardMessages {
       deletionReason: string;
       noReason: string;
       wasReported: string;
-      needsReview: string;
       likes: string;
       /** The date column, whose label follows the state each row is in. */
       dates: {
@@ -199,12 +198,6 @@ export interface DashboardMessages {
         deleted: string;
       };
     };
-    exportLabel: string;
-    exportTooltip: string;
-    importLabel: string;
-    importTooltip: string;
-    importError: string;
-    importInvalidFile: string;
     editCard: {
       titleSubmissionEdit: string;
       titleNew: string;
@@ -222,7 +215,6 @@ export interface DashboardMessages {
       errorSaving: string;
       rejectTitle: string;
       rejectSubmit: string;
-      acceptReview: string;
       logoBackground: {
         label: string;
         reset: string;
@@ -1909,7 +1901,6 @@ export const DASHBOARD_MESSAGES: Record<DashboardLocale, DashboardMessages> = {
         deletionReason: "Begründung",
         noReason: "Kein Grund angegeben",
         wasReported: "Shop wurde gemeldet",
-        needsReview: "Review",
         likes: "Likes",
         dates: {
           header: "Datum",
@@ -1919,12 +1910,6 @@ export const DASHBOARD_MESSAGES: Record<DashboardLocale, DashboardMessages> = {
           deleted: "Gelöscht",
         },
       },
-      exportLabel: "Exportieren",
-      exportTooltip: "Shops als JSON exportieren",
-      importLabel: "Importieren",
-      importTooltip: "Review-Ergebnisse importieren",
-      importError: "Fehler beim Import",
-      importInvalidFile: "Ungültige Datei",
       editCard: {
         titleSubmissionEdit: "Vorschlag bearbeiten",
         titleNew: "Neuer Shop",
@@ -1942,7 +1927,6 @@ export const DASHBOARD_MESSAGES: Record<DashboardLocale, DashboardMessages> = {
         errorSaving: "Fehler beim Speichern.",
         rejectTitle: "Shop ablehnen",
         rejectSubmit: "Ablehnen",
-        acceptReview: "Review akzeptieren",
         logoBackground: {
           label: "Logo-Hintergrundfarbe",
           reset: "Zurücksetzen",
@@ -3716,7 +3700,6 @@ export const DASHBOARD_MESSAGES: Record<DashboardLocale, DashboardMessages> = {
         deletionReason: "Reason",
         noReason: "No reason provided",
         wasReported: "Shop was reported",
-        needsReview: "Review",
         likes: "Likes",
         dates: {
           header: "Date",
@@ -3726,12 +3709,6 @@ export const DASHBOARD_MESSAGES: Record<DashboardLocale, DashboardMessages> = {
           deleted: "Deleted",
         },
       },
-      exportLabel: "Export",
-      exportTooltip: "Export shops as JSON",
-      importLabel: "Import",
-      importTooltip: "Import review results",
-      importError: "Import error",
-      importInvalidFile: "Invalid file",
       editCard: {
         titleSubmissionEdit: "Edit suggestion",
         titleNew: "New shop",
@@ -3749,7 +3726,6 @@ export const DASHBOARD_MESSAGES: Record<DashboardLocale, DashboardMessages> = {
         errorSaving: "Error while saving.",
         rejectTitle: "Reject shop",
         rejectSubmit: "Reject",
-        acceptReview: "Accept Review",
         logoBackground: {
           label: "Logo background color",
           reset: "Reset",

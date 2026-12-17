@@ -80,7 +80,6 @@ function NotificationDialog({ id, close }: { id: number; close: () => void }) {
       api.post<{ state: "accepted" | "failed" | "unknown" | "reconciled" }>(path, body),
     retry: false,
     onSettled: () => {
-      void client.invalidateQueries({ queryKey: ["operator-campaign"] });
       void client.invalidateQueries({ queryKey: ["shops-admin"] });
     },
   });
@@ -166,11 +165,7 @@ function NotificationDialog({ id, close }: { id: number; close: () => void }) {
             {data.mode === "preview" && (
               <p>Nur Vorschau. Der Versand ist für diesen Shop deaktiviert.</p>
             )}
-            {test && (
-              <p>
-                Testversand an die freigegebene Adresse. Der Kampagnenstatus bleibt unverändert.
-              </p>
-            )}
+            {test && <p>Testversand an die freigegebene Adresse.</p>}
             {!attempt && (
               <TemplateSelector
                 id="operator-notify-template"

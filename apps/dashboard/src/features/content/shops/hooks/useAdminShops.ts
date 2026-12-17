@@ -128,18 +128,15 @@ export function useSaveShop(editId: number | null) {
     mutationFn: ({
       formData,
       expectedUpdatedAt,
-      needsReview,
     }: {
       formData: ShopEditFormValue;
       expectedUpdatedAt: string | undefined;
-      needsReview?: boolean;
     }) =>
       editId
         ? api.patch<Shop>(`/admin/shops/${editId}`, {
             ...formData,
             headquarters: toHeadquartersPayload(formData),
             expectedUpdatedAt,
-            ...(needsReview !== undefined ? { needsReview } : {}),
           })
         : api.post<Shop>("/admin/shops", {
             ...formData,
@@ -148,34 +145,6 @@ export function useSaveShop(editId: number | null) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["shops-admin"] });
       if (editId) qc.invalidateQueries({ queryKey: ["shop", editId] });
-    },
-  });
-}
-
-type ShopReviewImportResult = { imported: number; skipped: number; errors: string[] };
-
-/**
- * Imports shop review JSON into the shop list.
- * Each entry maps its ShopJson to the matching shop and sets needsReview=true.
- *
- * @returns React Query mutation returning import statistics.
- */
-export function useImportShopReviewResults() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (entries: Array<Record<string, unknown>>) =>
-      api.post<ShopReviewImportResult>("/admin/shops/import", entries),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["shops-admin"] }),
-  });
-}
-
-export function useAcceptShopReview() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => api.post<Shop>(`/admin/shops/${id}/accept-review`),
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: ["shops-admin"] });
-      qc.invalidateQueries({ queryKey: ["shop", id] });
     },
   });
 }

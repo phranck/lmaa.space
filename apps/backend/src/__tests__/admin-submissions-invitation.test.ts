@@ -109,12 +109,12 @@ it("preserves automatic approval on provider refusal without marking sent", asyn
   );
 });
 
-it("reserves once across manual approval, campaign overlap and republication", async () => {
+it("reserves once across manual approval, concurrent approval and republication", async () => {
   provider.mockResolvedValue(true);
   await reviewAdminSubmission({ ...input, adminId: 7 });
-  await inviteOperator(42, "invitation", false, { at: null });
+  await inviteOperator(42, "approval");
   await vi.waitFor(() => expect(sent).toBe(true));
-  await inviteOperator(42);
+  await inviteOperator(42, "approval");
   expect(history).toEqual([[42, "approval", "accepted"]]);
   expect(provider).toHaveBeenCalledTimes(1);
 });

@@ -41,27 +41,18 @@ export function parseShopsSort(searchParams: URLSearchParams): SortState | null 
   return parseTableSortFromSearchParams(searchParams, SHOP_SORTABLE_COLUMNS);
 }
 
-export const EXPORT_LIMITS = [10, 20, 30, 50, 100, 150, 200] as const;
-export type ExportLimit = (typeof EXPORT_LIMITS)[number];
-
 export type ShopsFilterState = {
   categoryFilter: string;
   visibilityFilter: VisibilityFilter;
-  exportLimit: ExportLimit;
-  importError: string | null;
 };
 
 export type ShopsFilterAction =
   | { type: "setCategoryFilter"; value: string }
-  | { type: "setVisibilityFilter"; value: VisibilityFilter }
-  | { type: "setExportLimit"; value: ExportLimit }
-  | { type: "setImportError"; value: string | null };
+  | { type: "setVisibilityFilter"; value: VisibilityFilter };
 
 export const INITIAL_FILTER_STATE: ShopsFilterState = {
   categoryFilter: "all",
   visibilityFilter: DEFAULT_SHOPS_VISIBILITY_FILTER,
-  exportLimit: 50,
-  importError: null,
 };
 
 export function parseShopsVisibilityFilter(value: string | null): VisibilityFilter | null {
@@ -115,9 +106,5 @@ export function shopsFilterReducer(
       return { ...state, categoryFilter: action.value };
     case "setVisibilityFilter":
       return { ...state, visibilityFilter: action.value };
-    case "setExportLimit":
-      return { ...state, exportLimit: action.value };
-    case "setImportError":
-      return { ...state, importError: action.value };
   }
 }

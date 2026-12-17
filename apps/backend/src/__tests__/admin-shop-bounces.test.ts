@@ -187,3 +187,11 @@ it("accepts corrected only for admins and owners and excludes unverified histori
   expect(await data("?bounce=corrected")).toEqual([]);
   expect((await data("?bounce=with"))[0].latestBounce).toEqual(latest);
 });
+
+it("omits historical review fields from both shop projections", async () => {
+  for (const shop of [(await data(""))[0], await data("/1")]) {
+    expect(shop.id).toBe(1);
+    expect(shop).not.toHaveProperty("reviewData");
+    expect(shop).not.toHaveProperty("needsReview");
+  }
+});

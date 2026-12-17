@@ -24,35 +24,18 @@ const publicServiceMocks = vi.hoisted(() => ({
   validateShopUrl: vi.fn(),
 }));
 
-const dbMock = vi.hoisted(() => ({
-  db: { select: vi.fn() },
-}));
-
-const schemaMock = vi.hoisted(() => ({
-  categories: { id: "categories.id", name: "categories.name" },
-}));
-
-const mapperMock = vi.hoisted(() => ({
-  mapShopJsonToShopData: vi.fn(),
-}));
-
 vi.mock("../repositories/admin-shops.js", () => repoMocks);
 vi.mock("../services/preview-images.js", () => previewMocks);
 vi.mock("../services/public.js", () => publicServiceMocks);
-vi.mock("../db/client.js", () => dbMock);
-vi.mock("../db/schema.js", () => schemaMock);
-vi.mock("../lib/shopjson-mapper.js", () => mapperMock);
 vi.mock("../lib/result.js", async (importOriginal) => importOriginal());
 
 import {
-  acceptShopReview,
   changeManagedAdminShopVisibility,
   createManagedAdminShop,
   deleteManagedAdminShop,
   previewAdminShopImage,
   refetchAdminShopImage,
   setManagedAdminShopOgImage,
-  stageShopReviewData,
   updateManagedAdminShop,
   updateManagedAdminShopDeleteReason,
 } from "../services/admin-shops.js";
@@ -386,93 +369,5 @@ describe("updateManagedAdminShopDeleteReason", () => {
     const result = await updateManagedAdminShopDeleteReason(99, "Reason");
 
     expect(result).toEqual({ ok: false, reason: "not_found" });
-  });
-});
-
-describe("stageShopReviewData", () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it("stages review data and invalidates cache", async () => {
-    repoMocks.updateAdminShop.mockResolvedValue({ id: 1, name: "Shop" });
-
-    const result = await stageShopReviewData(1, { name: "Updated" });
-
-    expect(result).toEqual({ ok: true, shop: { id: 1, name: "Shop" } });
-    expect(repoMocks.updateAdminShop).toHaveBeenCalledWith(1, {
-      reviewData: { name: "Updated" },
-      needsReview: true,
-    });
-  });
-
-  it("returns failure when shop not found", async () => {
-    repoMocks.updateAdminShop.mockResolvedValue(null);
-
-    const result = await stageShopReviewData(99, {});
-
-    expect(result).toEqual({ ok: false, reason: "not_found" });
-  });
-});
-
-describe("acceptShopReview", () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it("returns not_found when shop missing", async () => {
-    repoMocks.getAdminShopById.mockResolvedValue(null);
-
-    const result = await acceptShopReview(99);
-
-    expect(result).toEqual({ ok: false, reason: "not_found" });
-  });
-
-  it("returns no_review_data when reviewData is null", async () => {
-    repoMocks.getAdminShopById.mockResolvedValue({ id: 1, reviewData: null });
-
-    const result = await acceptShopReview(1);
-
-    expect(result).toEqual({ ok: false, reason: "no_review_data" });
-  });
-
-  it("catches up when accepting a staged contact for a public shop", async () => {
-    const contactEmail = "owner@shop.test";
-    repoMocks.getAdminShopById.mockResolvedValue({
-      id: 1,
-      contactEmail: null,
-      reviewData: { contactEmail },
-    });
-    dbMock.db.select.mockReturnValue({ from: () => [] });
-    mapperMock.mapShopJsonToShopData.mockReturnValue({ contactEmail });
-    repoMocks.updateAdminShop.mockResolvedValue({ id: 1, visibility: "public", contactEmail });
-    await acceptShopReview(1);
-    expect(queueInvitation).toHaveBeenCalledExactlyOnceWith(1);
-  });
-
-  it("applies review data and clears staging", async () => {
-    repoMocks.getAdminShopById.mockResolvedValue({ id: 1, reviewData: { name: "New Name" } });
-
-    const fromChain = vi.fn().mockReturnValue([{ id: 10, name: "Mode" }]);
-    const selectChain = vi.fn().mockReturnValue({ from: fromChain });
-    dbMock.db.select = selectChain;
-
-    mapperMock.mapShopJsonToShopData.mockReturnValue({
-      name: "New Name",
-      url: "https://new.de",
-      categoryIds: [10],
-    });
-
-    repoMocks.updateAdminShop.mockResolvedValue({ id: 1, name: "New Name" });
-
-    const result = await acceptShopReview(1);
-
-    expect(result).toEqual({
-      ok: true,
-      shop: { id: 1, name: "New Name", categories: [] },
-    });
-    expect(repoMocks.updateAdminShop).toHaveBeenCalledWith(1, {
-      name: "New Name",
-      url: "https://new.de",
-      categoryIds: [10],
-      needsReview: false,
-      reviewData: null,
-    });
   });
 });

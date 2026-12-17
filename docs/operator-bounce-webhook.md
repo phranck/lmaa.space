@@ -25,7 +25,7 @@ Run the isolated tests from the repository root with a shell supporting brace ex
 
 ```sh
 cd apps/backend
-../../node_modules/.bin/vitest run src/__tests__/{smtp2go-webhook,email-service,env,operator-mail,operator-campaign,operator-notification}.test.ts src/repositories/operator-bounces.test.ts
+../../node_modules/.bin/vitest run src/__tests__/{smtp2go-webhook,email-service,env,operator-mail,operator-admin-surface,operator-notification}.test.ts src/repositories/operator-bounces.test.ts
 ```
 
 These tests stub network access and exercise a synthetic acceptance, both bounce types, an incorrect token, unrelated IDs, duplicate delivery, redaction and storage failure. No live send is required.

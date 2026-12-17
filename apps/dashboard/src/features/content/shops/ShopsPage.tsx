@@ -12,14 +12,11 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import type { ShopBounceFilter } from "@lmaa/shared";
 
-import { AlertDialog } from "@/components/ui/AlertDialog.tsx";
 import { ContentUnavailableView } from "@/components/ui/ContentUnavailableView.tsx";
 import { DashboardIconButton } from "@/components/ui/DashboardButton.tsx";
 import { DashboardCombobox, DashboardInput } from "@/components/ui/DashboardControls.tsx";
 import { type DropdownOption } from "@/components/ui/Dropdown.tsx";
-import { ExportButton } from "@/components/ui/ExportButton.tsx";
 import { FilterDropdown } from "@/components/ui/FilterDropdown.tsx";
-import { ImportButton } from "@/components/ui/ImportButton.tsx";
 import { PageFooter } from "@/components/ui/PageFooter.tsx";
 import { PageHeader } from "@/components/ui/PageHeader.tsx";
 import { PageBody, PageLayout } from "@/components/ui/PageLayout.tsx";
@@ -28,8 +25,6 @@ import { useI18n } from "@/context/I18nContext.tsx";
 import { useAuth } from "@/features/auth/AuthContext.tsx";
 import { useAdminCategories } from "@/features/content/hooks/useAdminCategories.ts";
 import {
-  EXPORT_LIMITS,
-  type ExportLimit,
   INITIAL_FILTER_STATE,
   SHOP_SORTABLE_COLUMNS,
   type VisibilityFilter,
@@ -44,12 +39,7 @@ import { ShopTable } from "@/features/content/shops/ShopTable.tsx";
 import { getSegmentedStorageKey } from "@/lib/segmented-storage.ts";
 import { readStoredTableSort, writeStoredTableSort } from "@/lib/table-sort-storage.ts";
 
-import {
-  useAdminShops,
-  useImportShopReviewResults,
-  useShopVisibilityCounts,
-} from "./hooks/useAdminShops.ts";
-import { correctedLabel, OperatorCampaign } from "./OperatorCampaign.tsx";
+import { useAdminShops, useShopVisibilityCounts } from "./hooks/useAdminShops.ts";
 
 const bounceFilters: ShopBounceFilter[] = ["all", "with", "without", "hard", "soft", "corrected"];
 const bounceLabels = {
@@ -59,7 +49,7 @@ const bounceLabels = {
     without: "Ohne Bounce",
     hard: "Hard Bounce",
     soft: "Soft Bounce",
-    corrected: correctedLabel,
+    corrected: "Bounce – E-Mail-Adresse korrigiert",
   },
   en: {
     all: "All delivery statuses",
@@ -141,85 +131,6 @@ function useShopFilterOptions({
 function subscribeViewport(change: () => void) {
   window.addEventListener("resize", change);
   return () => window.removeEventListener("resize", change);
-}
-
-function ShopsHeaderActions({
-  mobile,
-  categoryFilter,
-  categoryFilterOptions,
-  exportDisabled,
-  exportLimit,
-  importPending,
-  shopsMessages,
-  visibilityFilter,
-  visibilityFilterOptions,
-  onCategoryFilterChange,
-  onExport,
-  onExportLimitChange,
-  onImportFile,
-  onVisibilityFilterChange,
-}: {
-  mobile: boolean;
-  categoryFilter: string;
-  categoryFilterOptions: DropdownOption<string>[];
-  exportDisabled: boolean;
-  exportLimit: ExportLimit;
-  importPending: boolean;
-  shopsMessages: ShopsMessages;
-  visibilityFilter: VisibilityFilter;
-  visibilityFilterOptions: DropdownOption<VisibilityFilter>[];
-  onCategoryFilterChange: (value: string) => void;
-  onExport: () => void;
-  onExportLimitChange: (value: ExportLimit) => void;
-  onImportFile: (file: File) => void;
-  onVisibilityFilterChange: (value: VisibilityFilter) => void;
-}) {
-  return (
-    <>
-      <FilterDropdown
-        className={mobile ? "w-full" : undefined}
-        value={categoryFilter}
-        onChange={onCategoryFilterChange}
-        options={categoryFilterOptions}
-        storageKey="shops-filter-category"
-        searchable
-        searchPlaceholder={shopsMessages.searchPlaceholder}
-      />
-
-      <FilterDropdown
-        className={mobile ? "w-full" : undefined}
-        value={visibilityFilter}
-        onChange={onVisibilityFilterChange}
-        options={visibilityFilterOptions}
-      />
-
-      <ImportButton
-        onFileSelected={onImportFile}
-        disabled={importPending}
-        tooltip={shopsMessages.importTooltip}
-        label={shopsMessages.importLabel}
-      />
-
-      <ExportButton
-        onClick={onExport}
-        disabled={exportDisabled}
-        tooltip={shopsMessages.exportTooltip}
-        label={shopsMessages.exportLabel}
-      >
-        <DashboardCombobox
-          aria-label="Anzahl zu exportierender Shops"
-          value={String(exportLimit)}
-          onValueChange={(value) => onExportLimitChange(Number(value) as ExportLimit)}
-          className="h-full w-20 shrink-0 rounded-none border-y-0 border-l-0 border-r border-[var(--ds-btn-primary-border)] bg-[var(--ds-surface)]"
-          matchTriggerWidth={false}
-          options={EXPORT_LIMITS.map((limit) => ({
-            value: String(limit),
-            label: String(limit),
-          }))}
-        />
-      </ExportButton>
-    </>
-  );
 }
 
 function ShopsFooterSearch({
@@ -307,8 +218,7 @@ export function ShopsPage() {
         initialState.visibilityFilter,
     }),
   );
-  const { categoryFilter, visibilityFilter, exportLimit, importError } = filterState;
-  const importMutation = useImportShopReviewResults();
+  const { categoryFilter, visibilityFilter } = filterState;
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -415,39 +325,6 @@ export function ShopsPage() {
     setSearchParams(nextParams, { replace: true });
   }
 
-  function handleImportFile(file: File) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(reader.result as string) as unknown;
-        if (!Array.isArray(parsed)) {
-          dispatch({ type: "setImportError", value: shopsMessages.importInvalidFile });
-          return;
-        }
-        const entries = parsed as Array<Record<string, unknown>>;
-        importMutation.mutate(entries, {
-          onError: () => dispatch({ type: "setImportError", value: shopsMessages.importError }),
-        });
-      } catch {
-        dispatch({ type: "setImportError", value: shopsMessages.importInvalidFile });
-      }
-    };
-    reader.readAsText(file);
-  }
-
-  function handleExport() {
-    const rows = filtered.slice(0, exportLimit).map((s) => ({ shopId: s.id, shopUrl: s.url }));
-    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "shops-export.json";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }
-
   const actions = (
     <>
       {showBounces && (
@@ -466,40 +343,27 @@ export function ShopsPage() {
           onValueChange={changeBounceFilter}
         />
       )}
-      <ShopsHeaderActions
-        mobile={mobile}
-        categoryFilter={categoryFilter}
-        categoryFilterOptions={categoryFilterOptions}
-        exportDisabled={filtered.length === 0}
-        exportLimit={exportLimit}
-        importPending={importMutation.isPending}
-        shopsMessages={shopsMessages}
-        visibilityFilter={visibilityFilter}
-        visibilityFilterOptions={filterOptions}
-        onCategoryFilterChange={(value) => dispatch({ type: "setCategoryFilter", value })}
-        onExport={handleExport}
-        onExportLimitChange={(value) => dispatch({ type: "setExportLimit", value })}
-        onImportFile={handleImportFile}
-        onVisibilityFilterChange={handleVisibilityFilterChange}
+      <FilterDropdown
+        className={mobile ? "w-full" : undefined}
+        value={categoryFilter}
+        onChange={(value) => dispatch({ type: "setCategoryFilter", value })}
+        options={categoryFilterOptions}
+        storageKey="shops-filter-category"
+        searchable
+        searchPlaceholder={shopsMessages.searchPlaceholder}
+      />
+      <FilterDropdown
+        className={mobile ? "w-full" : undefined}
+        value={visibilityFilter}
+        onChange={handleVisibilityFilterChange}
+        options={filterOptions}
       />
     </>
   );
 
   return (
     <PageLayout className="min-h-auto">
-      <PageHeader title={shopsMessages.title}>
-        {showBounces && <OperatorCampaign corrected={bounceFilter === "corrected"} />}
-        {!mobile && actions}
-      </PageHeader>
-
-      <AlertDialog
-        open={importError !== null}
-        title={shopsMessages.importError}
-        variant="error"
-        onClose={() => dispatch({ type: "setImportError", value: null })}
-      >
-        {importError}
-      </AlertDialog>
+      <PageHeader title={shopsMessages.title}>{!mobile && actions}</PageHeader>
 
       <PageBody className="min-h-auto">
         {mobile && (
