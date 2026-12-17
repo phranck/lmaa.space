@@ -665,6 +665,7 @@ export async function getFullPublicShopById(id: number) {
       pickup: string;
       createdAt: string;
       updatedAt: string;
+      operatorUpdatedAt: string | null;
       likeCount: number;
     }
   >(sql`
@@ -678,6 +679,7 @@ export async function getFullPublicShopById(id: number) {
            s.like_count as "likeCount",
            s.created_at as "createdAt",
            s.updated_at as "updatedAt",
+           (SELECT MAX(created_at) FROM operator_history WHERE shop_id = s.id) AS "operatorUpdatedAt",
            COALESCE(
              json_agg(json_build_object('id', c.id, 'slug', c.slug, 'name', c.name))
              FILTER (WHERE c.id IS NOT NULL),
