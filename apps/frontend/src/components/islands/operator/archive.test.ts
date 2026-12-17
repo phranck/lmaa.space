@@ -1,9 +1,24 @@
 import { readFileSync } from "node:fs";
 
 import { strFromU8, unzipSync } from "fflate";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ExportSnapshot } from "@lmaa/shared";
+
+import { streetTile } from "./archive-map.fixture";
+
+beforeEach(() =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.startsWith("/archive-map/")) return new Response(streetTile());
+      if (url.endsWith("/logo-preview"))
+        return Response.json({ data: { logo: "data:image/webp;base64,UklGRgAAAABXRUJQ" } });
+      throw new Error("Unmocked request");
+    }),
+  ),
+);
+afterEach(() => vi.unstubAllGlobals());
 
 // Vitest stubs even ?raw stylesheets by default. Supply their actual bytes
 // without changing CSS processing for unrelated frontend tests.
@@ -11,6 +26,7 @@ function raw(path: string) {
   return { default: readFileSync(new URL(path, import.meta.url), "utf8") };
 }
 vi.mock("../../../assets/fonts/fonts.css?raw", () => raw("../../../assets/fonts/fonts.css"));
+vi.mock("../../../styles/shop-date.css?raw", () => raw("../../../styles/shop-date.css"));
 vi.mock("./archive.css?raw", () => raw("./archive.css"));
 vi.mock("./archive-metadata.css?raw", () => raw("./archive-metadata.css"));
 vi.mock("../../../styles/paper.css?raw", () => raw("../../../styles/paper.css"));
@@ -69,12 +85,23 @@ const fixture = {
   ],
 } satisfies ExportSnapshot;
 
-async function extract(snapshot: ExportSnapshot) {
+async function extract(snapshot: ExportSnapshot, expected = snapshot) {
   const { createShopArchive } = await import("./archive");
   const blob = await createShopArchive(snapshot);
   expect(blob.type).toBe("application/zip");
-  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
-  expect(JSON.parse(strFromU8(files["shopdaten.json"]))).toEqual(snapshot);
+  const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const files: Record<string, Uint8Array> = {};
+  const roots = new Set<string>();
+  for (const [path, bytes] of Object.entries(entries)) {
+    const [root, ...parts] = path.split("/");
+    roots.add(root);
+    expect(root).toMatch(/^2026-01-03_shopdata_[^\s/]+$/);
+    if (snapshot.shop.name === fixture.shop.name)
+      expect(root).toBe("2026-01-03_shopdata_Kunst_&_Werk");
+    if (parts.join("/")) files[parts.join("/")] = bytes;
+  }
+  expect(roots.size).toBe(1);
+  expect(JSON.parse(strFromU8(files["shopdaten.json"]))).toEqual(expected);
   return { files, html: strFromU8(files["index.html"]) };
 }
 
@@ -91,7 +118,7 @@ it("ships the three offline views with the same data and local assets", async ()
       "<strong>Feine</strong>",
       "Teststadt",
       "Kontakt-E-Mail",
-      "Kategoriename · Kunst",
+      "Kunst",
       "Brief",
       "Paket",
       "Betreiber",
@@ -101,6 +128,8 @@ it("ships the three offline views with the same data and local assets", async ()
       "Nachher",
     ])
       expect(html).toContain(label);
+    expect(html.split("</nav>")[0]).toContain('src="assets/logo.png"');
+    expect(html.split("<nav")[1].split("</nav>")[0]).toContain("Kunst &amp; Werk");
     expect(html).not.toMatch(/<(script|button|form|iframe)\b|href="(?!#|assets\/)/i);
     expect(files["assets/logo.png"]).toEqual(
       new Uint8Array(Buffer.from(image.split(",")[1], "base64")),
@@ -123,8 +152,10 @@ it("preserves the offline location and shop facts including the last edit captio
   for (const text of [
     "Standort",
     "archive-map",
+    "Marktstraße",
+    "OpenFreeMap",
     "Leinen",
-    "Deutschland",
+
     "Zuletzt vom Shopbetreiber geändert am",
   ])
     expect(detail.includes(text), text).toBe(true);
@@ -133,6 +164,15 @@ it("preserves the offline location and shop facts including the last edit captio
   expect(empty.html).not.toContain("archive-map");
 });
 
+it("uses the same saved default image in navigation, detail and logo card", async () => {
+  const { files, html } = await extract({
+    ...fixture,
+    shop: { ...fixture.shop, logo: null, ogImage: "https://cdn.example.test/photo.png" },
+  });
+  expect(files["assets/logo.webp"]).toBeDefined();
+  expect(html.match(/src="assets\/logo.webp"/g)).toHaveLength(3);
+  expect(html).not.toContain("cdn.example.test");
+});
 it("labels editorial changes in the summary and details", async () => {
   const { html } = await extract({
     ...fixture,
@@ -158,37 +198,33 @@ it("renders an empty log and treats legacy markup and external images as inert d
   expect(html).toContain("&lt;script&gt;");
 });
 
-it("keeps delivery events readable, with the original chronology and no active image URLs", async () => {
-  const { html, files } = await extract({
+it("keeps only edits in both files when an older server returns delivery events", async () => {
+  const expected = {
     ...fixture,
     shop: {
       ...fixture.shop,
       logoBackgroundColor: "#fedcba",
       ogImage: "https://cdn.example.test/photo.png",
     },
-    history: [
-      {
-        at: "2026-01-01T10:00:00Z",
-        type: "mail",
-        role: "system",
-        kind: "confirm",
-        outcome: "accepted",
-        changes: [],
-      },
-      {
-        at: "2026-01-02T10:00:00Z",
-        type: "bounce",
-        role: null,
-        bounceType: "soft",
-        reason: "Temporär <fehlgeschlagen>",
-        changes: [],
-      },
-      ...fixture.history,
-    ],
-  });
-  expect(html).toMatch(
-    /Kontaktadresse bestätigen.*Angenommen.*Vorübergehend.*Temporär &lt;fehlgeschlagen&gt;.*Brief/s,
+  };
+  const legacy = [
+    { at, type: "mail", role: "system", kind: "invitation", outcome: "accepted", changes: [] },
+    { at, type: "bounce", role: null, bounceType: "soft", reason: "Postfach voll", changes: [] },
+    { at, type: "delivery", role: "operator", changes: [] },
+    { at, type: "edit", role: "system", changes: [] },
+  ] as unknown as ExportSnapshot["history"];
+  const { html, files } = await extract(
+    {
+      ...expected,
+      history: [...legacy, ...fixture.history],
+    },
+    expected,
   );
+  expect(html.match(/<details\b/g)).toHaveLength(1);
+  expect(html).toContain("Brief");
+  expect(html).not.toMatch(/Einladung|E-Mail-Versand|Zustellfehler|Postfach voll/);
+  const empty = await extract({ ...fixture, history: legacy }, { ...fixture, history: [] });
+  expect(empty.html).toContain("Keine Einträge");
   expect(html).not.toContain('src="https:');
   expect(strFromU8(files["assets/archive.css"])).toContain("#fedcba");
   expect(html).toContain('alt="PayPal"');
@@ -197,28 +233,10 @@ it("keeps delivery events readable, with the original chronology and no active i
 const longValue = "Langtext".repeat(300);
 const historyEntries: ExportSnapshot["history"] = Array.from({ length: 1000 }, (_, i) => {
   const at = new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString();
-  if (i % 3 === 1)
-    return {
-      at,
-      type: "mail",
-      role: "system",
-      kind: "notification-repeat",
-      outcome: "accepted",
-      changes: [],
-    };
-  if (i % 3 === 2)
-    return {
-      at,
-      type: "bounce",
-      role: null,
-      bounceType: "soft",
-      reason: i === 2 ? longValue : "Postfach voll",
-      changes: [],
-    };
   return {
     at,
     type: "edit",
-    role: "operator",
+    role: i % 2 ? "editorial" : "operator",
     changes: [
       { field: "shipping", before: "Brief", after: i === 0 ? longValue : "Paket" },
       { field: "pickup", before: null, after: "Nach Vereinbarung" },
@@ -372,6 +390,31 @@ it.runIf(process.env.PUPPETEER_CORE && process.env.CHROME_BIN)(
               await toggle(row);
               await checkMotion();
               await page.waitForSelector(".log details[open] dd", { visible: true, timeout: 1500 });
+              const comparison = await page.evaluate(() => {
+                const change = document.querySelector(".log details[open] .changes")!;
+                const labels = change.querySelectorAll(":scope > div > b");
+                return [...labels].map((label) => {
+                  const range = document.createRange();
+                  range.selectNodeContents(label.nextSibling!);
+                  const text = range.getClientRects()[0];
+                  const heading = label.getBoundingClientRect();
+                  return {
+                    label: label.textContent,
+                    gap: text.top - heading.bottom,
+                    indent: text.left - heading.left,
+                    top: heading.top,
+                    bottom: label.parentElement!.getBoundingClientRect().bottom,
+                  };
+                });
+              });
+              expect(comparison).toMatchObject([{ label: "Vorher" }, { label: "Nachher" }]);
+              for (const cell of comparison) {
+                expect(cell.gap).toBeGreaterThan(0);
+                expect(cell.indent).toBeCloseTo(0, 0);
+              }
+              const [before, after] = comparison;
+              if (width <= 640) expect(after.top).toBeGreaterThan(before.bottom);
+              else expect(after.top).toBe(before.top);
               expect(await page.evaluate(() => document.body.innerText)).toContain(longValue);
               expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
               await toggle(row + " .chevron");
@@ -438,3 +481,19 @@ it.runIf(process.env.PUPPETEER_CORE && process.env.CHROME_BIN)(
   },
   30000,
 );
+
+it("keeps private shop facts in JSON and labels logo color edits in the log", async () => {
+  const { html } = await extract({
+    ...fixture,
+    shop: { ...fixture.shop, shopCheckNotes: { focus: ["Stored focus"] } },
+    reports: { deadLinks: 1, concerns: 2 },
+    history: [
+      {
+        ...fixture.history[0],
+        changes: [{ field: "logoBackgroundColor", before: null, after: "#ffffff" }],
+      },
+    ],
+  });
+  expect(html.includes("Hintergrundfarbe des Logos")).toBe(true);
+  expect(html).not.toContain("Stored focus");
+});

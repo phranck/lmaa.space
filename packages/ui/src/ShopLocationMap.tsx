@@ -6,16 +6,17 @@ import "./ShopLocationMap.css";
 import * as React from "react";
 import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 
+import { DETAIL_ZOOM, MARKER_SHAPE } from "./shop-map-style";
+
 const DACH_CENTER: LatLngLiteral = { lat: 47.45, lng: 10.55 };
 const DACH_BOUNDS: LatLngBoundsExpression = [
   [45.7, 5.6],
   [55.1, 17.3],
 ];
-const DETAIL_ZOOM = 15;
 const STORAGE_KEY = "lmaa-map-prefs:v1";
 const LEGACY_STORAGE_KEY = "lmaa-map-prefs";
 
-const MARKER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="25" height="41" viewBox="0 0 25 41"><path d="M12.5 0C5.6 0 0 5.6 0 12.5 0 21.9 12.5 41 12.5 41S25 21.9 25 12.5C25 5.6 19.4 0 12.5 0z" fill="#d97706"/><circle cx="12.5" cy="12.5" r="6" fill="#fff"/></svg>`;
+const MARKER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="25" height="41" viewBox="0 0 25 41">${MARKER_SHAPE}</svg>`;
 
 const markerIcon = new DivIcon({
   html: MARKER_SVG,

@@ -14,12 +14,17 @@ const paymentIcons = new Map(
     svg,
   ]),
 );
-export function payment(key: Shop["paymentMethods"][number]) {
-  const title = escape(getPaymentMethodLabel(key, "de"));
+export function paymentSource(key: Shop["paymentMethods"][number]) {
   const svg =
     paymentIcons.get(key) ?? (key === "bank_transfer" ? null : paymentIcons.get("card_generic"));
-  return svg
-    ? `<img width="48" height="32" src="data:image/svg+xml,${encodeURIComponent(svg)}" alt="${title}" title="${title}">`
+  return svg ? "data:image/svg+xml," + encodeURIComponent(svg) : null;
+}
+
+export function payment(key: Shop["paymentMethods"][number]) {
+  const title = escape(getPaymentMethodLabel(key, "de"));
+  const source = paymentSource(key);
+  return source
+    ? `<img width="48" height="32" src="${source}" alt="${title}" title="${title}">`
     : `<span>${title}</span>`;
 }
 
@@ -34,18 +39,11 @@ export function escape(value: unknown) {
 
 const labels = new Map(
   Object.entries({
-    confirm: "Kontaktadresse bestätigen",
-    changed: "Kontaktadresse geändert",
-    revoke: "Sitzungen beendet",
-    deletion: "Löschcode",
-    reconciliation: "Abgleich",
-    unknown: "Unbekannt",
-    preview: "Vorschau",
     name: "Shopname",
     url: "Shop-URL",
     contactEmail: "Kontakt-E-Mail",
     categories: "Kategorien",
-    categoryIds: "Kategorie-IDs",
+    categoryIds: "Kategorien",
     region: "Versandregionen",
     shipping: "Versandhinweis",
     pickup: "Abholung",
@@ -54,6 +52,7 @@ const labels = new Map(
     description: "Beschreibung",
     brandsOrProducts: "Marken oder Produkte",
     logo: "Logo",
+    logoBackgroundColor: "Hintergrundfarbe des Logos",
     headquarters: "Firmensitz",
     street: "Straße und Hausnummer",
     postalCode: "Postleitzahl",
@@ -63,19 +62,8 @@ const labels = new Map(
     latitude: "Breitengrad",
     longitude: "Längengrad",
     platform: "Plattform",
-    slug: "URL-Kürzel",
-    id: "ID",
     visibility: "Sichtbarkeit",
     contact: "Kontakt",
-    approval: "Aufnahmebestätigung",
-    invitation: "Einladung",
-    notification: "Benachrichtigung",
-    "notification-repeat": "Erneute Benachrichtigung",
-    accepted: "Angenommen",
-    failed: "Fehlgeschlagen",
-    sending: "Versand läuft",
-    code: "Anmeldecode",
-    delete: "Löschcode",
     public: "Öffentlich",
   }),
 );
@@ -85,12 +73,7 @@ export function label(key: string) {
 export function value(input: unknown): string {
   if (input == null || input === "") return "Keine Angabe";
   if (Array.isArray(input)) return input.map(value).join("<br>") || "Keine Angabe";
-  if (typeof input === "object")
-    return (
-      Object.entries(input)
-        .map(([k, v]) => `${k === "name" ? "Kategoriename" : label(k)} · ${value(v)}`)
-        .join("<br>") || "Keine Angabe"
-    );
+  if (typeof input === "object") return "Keine Angabe";
   if (typeof input === "boolean") return input ? "Ja" : "Nein";
   return escape(input);
 }
@@ -113,6 +96,11 @@ export function time(iso: string, compact = false) {
 }
 export function row(title: string, html: string, half = false) {
   return `<div${half ? ' class="archive-half"' : ""}><dt>${title}</dt><dd>${html}</dd></div>`;
+}
+export function chips(names: string[]) {
+  return names.length
+    ? `<div class="chips">${names.map((name) => `<span>${escape(name)}</span>`).join("")}</div>`
+    : "";
 }
 export function avatar(shop: Shop, logo: string | null) {
   return `<div class="avatar">${logo ? `<img src="${logo}" alt="Shoplogo">` : escape(shop.name.charAt(0).toUpperCase())}</div>`;

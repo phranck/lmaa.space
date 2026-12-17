@@ -38,14 +38,25 @@ nav > div {
   padding-block: 0;
   justify-content: center;
 }
-.brand {
-  width: 7rem;
-  margin-right: auto;
+nav a {
+  flex: none;
 }
-.brand svg {
-  display: block;
-  width: 100%;
-  height: auto;
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-right: auto;
+  font: 600 1.25rem/1.2 var(--ds-font-serif);
+}
+.brand .avatar {
+  width: 2.25rem;
+  border-radius: 0.5rem;
+  font-size: 1rem;
+}
+.brand span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 a {
   color: var(--ds-text-muted);
@@ -103,7 +114,6 @@ address {
   text-align: right;
   margin-left: auto;
 }
-.location time,
 .likes,
 #shopseite h2,
 .facts dt,
@@ -111,10 +121,6 @@ address {
   display: flex;
   gap: 0.375rem;
   align-items: center;
-}
-.location time {
-  justify-content: flex-end;
-  font-size: 0.75rem;
 }
 header > div:nth-child(2) {
   flex: 1;
@@ -216,9 +222,12 @@ header svg,
 .facts > div:last-child:nth-child(odd) {
   grid-column: 1/-1;
 }
+.changes > div > b {
+  display: block;
+}
 .facts dt,
 #shopseite h2,
-.changes b {
+.changes > div > b {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   font-size: 0.75rem;
@@ -230,12 +239,13 @@ header svg,
   gap: 0.5rem;
 }
 .chips span {
+  line-height: 1.25rem;
   background: var(--ds-accent-tint);
   color: var(--ds-accent-text);
   font-size: 0.875rem;
   padding: 0.375rem 0.75rem;
   border-radius: 2rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 main:has(#shopdaten:target),
 body:has(#shopdaten:target) nav > div {
@@ -357,8 +367,17 @@ main {
     gap: 0.875rem;
     font-size: 0.875rem;
   }
+  nav > div {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
   .brand {
-    display: none;
+    width: 100%;
+    margin-top: 0.5rem;
+    justify-content: center;
+  }
+  nav a {
+    padding-block: 0.5rem;
   }
   h1 {
     font-size: 1.5rem;
@@ -372,9 +391,6 @@ main {
   }
   header > div:nth-child(2) {
     flex: 1;
-  }
-  .location time {
-    justify-content: flex-start;
   }
   .location {
     max-width: none;

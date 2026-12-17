@@ -1,5 +1,4 @@
 import {
-  BankIcon,
   CreditCardIcon,
   GlobeIcon,
   ImageIcon,
@@ -15,13 +14,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { countryName, type ExportSnapshot } from "@lmaa/shared";
-import { getPaymentMethodLabel, PLATFORM_MAP } from "@lmaa/ui";
-import { createDefaultRegionOptions } from "@lmaa/ui/region-select";
+import { createDefaultCountryCodeOptions, PLATFORM_MAP } from "@lmaa/ui";
 
-import { escape, label, payment, row, time, value } from "./archive-format";
+import { chips, escape, label, paymentSource, row, time, value } from "./archive-format";
+import { Choices, regionOptions, paymentOptions } from "./ShopChoices";
 
+const countries = createDefaultCountryCodeOptions("de");
 type Shop = ExportSnapshot["shop"];
-const destinations = createDefaultRegionOptions();
 
 export function icon(component: Icon, weight: IconWeight = "duotone", size = 20) {
   return renderToStaticMarkup(createElement(component, { weight, size, "aria-hidden": true }));
@@ -42,25 +41,23 @@ export function socialProfiles(items: Shop["socialMedia"]) {
   );
 }
 
-export function regions(keys: Shop["region"]) {
-  return list(
-    "regions",
-    keys.map((key) => {
-      const region = destinations.find((item) => item.code === key);
-      return `<li><span aria-hidden="true">${region?.flag ?? "🌐"}</span>${escape(region?.name ?? key)}</li>`;
-    }),
+function choices(kind: "regions" | "payments", selected: string[]) {
+  const options =
+    kind === "regions"
+      ? regionOptions
+      : paymentOptions.map((option) => {
+          const src = paymentSource(option.key);
+          return src
+            ? { ...option, icon: createElement("img", { src, alt: "", width: 50, height: 33 }) }
+            : option;
+        });
+  return renderToStaticMarkup(
+    createElement(Choices, { archiveClass: "archive-" + kind, columns: "", options, selected }),
   );
 }
 
-function payments(keys: Shop["paymentMethods"]) {
-  return list(
-    "payments",
-    keys.map((key) => {
-      const mark = key === "bank_transfer" ? icon(BankIcon, "regular", 42) : payment(key);
-      const title = key === "sepa" ? "SEPA" : getPaymentMethodLabel(key, "de");
-      return `<li><span aria-hidden="true">${mark}</span>${escape(title)}</li>`;
-    }),
-  );
+function visual(title: string, html: string) {
+  return `<div class="archive-visual"><dt class="choice-status">${title}</dt><dd>${html}</dd></div>`;
 }
 
 function card(title: string, mark: Icon, ...fields: string[]) {
@@ -71,8 +68,13 @@ function pair(title: string, html: string) {
   return row(title, html, true);
 }
 
-export function metadata({ shop, exportedAt }: ExportSnapshot, logo: string | null) {
+export function metadata(
+  { shop, exportedAt }: ExportSnapshot,
+  logo: string | null,
+  description: string,
+) {
   const h = shop.headquarters;
+  const country = countries.find((c) => c.code === h?.countryCode);
   const cards = [
     card(
       "Shopdaten",
@@ -80,7 +82,7 @@ export function metadata({ shop, exportedAt }: ExportSnapshot, logo: string | nu
       row(label("name"), value(shop.name)),
       pair(label("url"), value(shop.url)),
       pair(label("contactEmail"), value(shop.contactEmail)),
-      row(label("categories"), value(shop.categories)),
+      row(label("categories"), chips(shop.categories.map((c) => c.name)) || value(null)),
     ),
     card(
       "Firmensitz",
@@ -89,21 +91,28 @@ export function metadata({ shop, exportedAt }: ExportSnapshot, logo: string | nu
       pair(label("postalCode"), value(h?.postalCode)),
       pair(label("city"), value(h?.city)),
       pair(label("state"), value(h?.state)),
-      pair(label("countryCode"), value(h?.countryCode && countryName(h.countryCode))),
+      pair(
+        label("countryCode"),
+        value(
+          country
+            ? [country.flag, country.code, country.name].join(" ")
+            : h?.countryCode && countryName(h.countryCode),
+        ),
+      ),
       pair(label("latitude"), value(h?.latitude)),
       pair(label("longitude"), value(h?.longitude)),
     ),
     card(
       "Versandregionen",
       TruckIcon,
-      row("Versandziele", regions(shop.region) || value(null)),
+      visual("Versandziele", choices("regions", shop.region)),
       row(label("shipping"), value(shop.shipping)),
-      row(label("pickup"), value(shop.pickup)),
+      shop.pickup ? row(label("pickup"), value(shop.pickup)) : "",
     ),
     card(
       "Zahlungsarten",
       CreditCardIcon,
-      row("Zahlungsmittel", payments(shop.paymentMethods) || value(null)),
+      visual("Zahlungsmittel", choices("payments", shop.paymentMethods)),
     ),
     card(
       "Social Media",
@@ -113,26 +122,20 @@ export function metadata({ shop, exportedAt }: ExportSnapshot, logo: string | nu
     card(
       "Angebot",
       TagIcon,
-      row("Beschreibung (Markdown)", value(shop.description)),
+      row("Beschreibung", description || value(null)),
       row(label("brandsOrProducts"), value(shop.brandsOrProducts)),
     ),
     card(
       "Logo",
       ImageIcon,
-      row(
-        "Eigenes Logo",
-        logo
-          ? `<img class="archive-logo" src="${escape(logo)}" alt="Eigenes Logo">`
-          : value(shop.logo),
+      visual(
+        "Shoplogo",
+        logo ? `<img class="archive-logo" src="${escape(logo)}" alt="Shoplogo">` : value(null),
       ),
-      row("Standardbild", value(shop.ogImage)),
-      row("Hintergrundfarbe", value(shop.logoBackgroundColor)),
     ),
     card(
       "Veröffentlichung",
       GlobeIcon,
-      pair("Shop-ID", value(shop.id)),
-      pair(label("slug"), value(shop.slug)),
       pair(label("visibility"), label(shop.visibility)),
       pair("Gefällt mir", value(shop.likeCount)),
       pair("Erstellt", time(shop.createdAt)),

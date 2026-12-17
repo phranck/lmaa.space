@@ -1,5 +1,4 @@
 import {
-  CheckCircleIcon,
   CreditCardIcon,
   ImageIcon,
   MapPinIcon,
@@ -15,23 +14,22 @@ import {
   CountryCodeSelect,
   DashboardSection,
   MarkdownEditor,
-  PAYMENT_METHODS,
   SocialMediaEditor,
   createDefaultCountryCodeOptions,
   getSocialMediaEditorMessages,
 } from "@lmaa/ui";
 import { MultiSelect } from "@lmaa/ui/multi-select";
-import { createDefaultRegionOptions } from "@lmaa/ui/region-select";
 
 import { buttonBaseClass, inputClass, labelClass } from "@/lib/form-styles";
 
 import type { Draft } from "./editor";
+import { Choices, regionOptions, paymentOptions } from "./ShopChoices";
 
 export type CategoryOption = { id: number; name: string };
 const fieldLabel = labelClass + " operator-label";
 const fieldLayout = "grid min-w-0 grid-cols-1";
 const fieldPair = "grid grid-cols-1 gap-4 @[21rem]:grid-cols-2";
-const regions = createDefaultRegionOptions();
+
 const countries = createDefaultCountryCodeOptions("de");
 const messages = {
   selectAll: "Alle auswählen",
@@ -79,56 +77,6 @@ function Group({
         </DashboardSection.Body>
       </DashboardSection>
     </section>
-  );
-}
-
-function Choices<T extends string>({
-  columns,
-  options,
-  selected,
-  onChange,
-}: {
-  columns: string;
-  options: { key: T; label: string; icon: ReactNode }[];
-  selected: T[];
-  onChange: (value: T[]) => void;
-}) {
-  return (
-    <div className={`grid gap-3 ${columns}`}>
-      {options.map(({ key, label, icon }) => {
-        const active = selected.includes(key);
-        return (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={active}
-            className={`group relative flex min-w-0 flex-col items-center justify-start gap-1 rounded-control border p-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ds-text)] ${
-              active
-                ? "border-[var(--ds-accent-text)] ring-inset ring-2 ring-[var(--ds-accent-text)] bg-[var(--ds-accent-tint)] text-[var(--ds-accent-text)] font-semibold [&_img]:!filter-none"
-                : "border-[var(--ds-border)] bg-[var(--ds-input-bg)] hover:border-[var(--ds-accent-text)]"
-            }`}
-            onClick={() =>
-              onChange(active ? selected.filter((item) => item !== key) : [...selected, key])
-            }
-          >
-            <span
-              aria-hidden="true"
-              className="flex h-9 items-center justify-center text-3xl leading-none"
-            >
-              {icon}
-            </span>
-            <span>{label}</span>
-            {active && (
-              <CheckCircleIcon
-                aria-hidden
-                weight="fill"
-                className="absolute right-1 top-1 size-4"
-              />
-            )}
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -231,7 +179,7 @@ export function ShopFields({
       <Group title="Versandregionen" icon={TruckIcon}>
         <Choices
           columns="grid-cols-2 @[16rem]:grid-cols-3 @[26rem]:grid-cols-5"
-          options={regions.map((r) => ({ key: r.code, label: r.name, icon: r.flag }))}
+          options={regionOptions}
           selected={value.region}
           onChange={(region) => update({ region })}
         />
@@ -245,11 +193,7 @@ export function ShopFields({
       <Group title="Zahlungsarten" icon={CreditCardIcon}>
         <Choices
           columns="grid-cols-[repeat(auto-fit,minmax(min(100%,5.75rem),1fr))]"
-          options={PAYMENT_METHODS.map(({ key, labels, icon: PaymentIcon }) => ({
-            key,
-            label: key === "sepa" ? "SEPA" : labels.de,
-            icon: <PaymentIcon size={key === "bank_transfer" ? 42 : 50} aria-hidden />,
-          }))}
+          options={paymentOptions}
           selected={value.paymentMethods}
           onChange={(paymentMethods) => update({ paymentMethods })}
         />

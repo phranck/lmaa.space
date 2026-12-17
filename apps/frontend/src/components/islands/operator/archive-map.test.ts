@@ -1,40 +1,37 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { archiveMap } from "./archive-map";
+import { streetTile } from "./archive-map.fixture";
 
-describe("offline location map", () => {
-  it("embeds geographic outlines, regional labels and the exact location without remote assets", () => {
-    const vienna = archiveMap(48.208174, 16.373819);
-    expect(vienna).toContain('<figure class="archive-map">');
-    expect(vienna).toContain('role="img"');
-    expect(vienna).toContain("Natural Earth");
-    expect(vienna).toContain("Wien");
-    expect(vienna).toContain("Bratislava");
-    expect(vienna).toContain("48.208174");
-    expect(vienna).toContain("16.373819");
-    expect(vienna).toMatch(/<path d="M[^"]{500,}"/);
-    expect(vienna).not.toMatch(/https?:|href=|src=|<script|<image|<iframe|onload=/i);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("offline street map", () => {
+  it("requests only the visible public vector tiles at Leaflet zoom 15", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(new Uint8Array()));
+    const map = await archiveMap(0, 0);
+    expect(fetch.mock.calls.map(([url]) => String(url)).sort((a, b) => a.localeCompare(b))).toEqual(
+      [
+        "/archive-map/8191/8191.pbf",
+        "/archive-map/8191/8192.pbf",
+        "/archive-map/8192/8191.pbf",
+        "/archive-map/8192/8192.pbf",
+      ],
+    );
+    for (const [, init] of fetch.mock.calls)
+      expect(init).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
+    expect(map).not.toContain("Natural Earth");
   });
 
-  it("projects cities relative to the pin using the shop's latitude", () => {
-    const city = (lat: number, lon: number) => {
-      const match = archiveMap(lat, lon).match(
-        /<circle cx="([\d.]+)" cy="([\d.]+)"[^>]*\/><text[^>]*>Wien<\/text>/,
-      );
-      expect(match).toBeTruthy();
-      return [Number(match?.[1]), Number(match?.[2])];
-    };
-    const [x, y] = city(48.201961, 16.364693);
-    expect([x, y]).toEqual([400, 200]);
-    const [west, south] = city(49.201961, 17.364693);
-    expect(west).toBeLessThan(x);
-    expect(south).toBeGreaterThan(y);
-    expect((x - west) / (south - y)).toBeCloseTo(Math.cos((49.201961 * Math.PI) / 180), 2);
-  });
-
-  it("supports zero, western and southern coordinates", () => {
-    expect(archiveMap(0, 0)).toContain("<svg");
-    expect(archiveMap(-34.6, -58.38)).toContain("Buenos Aires");
+  it("retains the location when street data is unavailable", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    const map = await archiveMap(-34.6, -58.38);
+    expect(map).toContain("Straßenkarte nicht verfügbar");
+    expect(map).toContain("-34.6°");
+    expect(map).not.toContain("<svg");
   });
 
   it.each([
@@ -46,7 +43,25 @@ describe("offline location map", () => {
     [-91, 0],
     [0, 181],
     [0, -181],
-  ])("omits invalid location %s, %s", (lat, lon) => {
-    expect(archiveMap(lat, lon)).toBe("");
+  ])("omits invalid location %s, %s", async (lat, lon) => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    expect(await archiveMap(lat, lon)).toBe("");
+    expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it("renders a centered pin, projected roads, inert labels and offline attribution", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () => new Response(streetTile("Marktstraße <script>&")),
+  );
+  const map = await archiveMap(48.2082, 16.3738);
+  expect(map).toContain('role="img"');
+  expect(map).toContain("M303 264L815 264");
+  expect(map).toContain('fill="#d97706"');
+  expect(map).toContain("translate(388 159)");
+  expect(map).toContain("Marktstraße &lt;script&gt;&amp;");
+  expect(map).toContain("OpenFreeMap");
+  expect(map).toContain("© OpenMapTiles");
+  expect(map).toContain("© OpenStreetMap");
+  expect(map).not.toMatch(/https?:|href=|src=|<script|<image|<iframe|onload=/i);
 });

@@ -839,7 +839,11 @@ vi.mock("./archive", () => ({ createShopArchive }));
 it.each(["edit", "delete"])(
   "downloads saved shop data once from %s without requesting codes",
   async (stage) => {
-    const snapshot = { history: [], shop: { id: shop.id } };
+    const snapshot = {
+      exportedAt: "2026-12-17T09:00:00Z",
+      history: [],
+      shop: { id: shop.id, name: "Basislager Karlsruhe" },
+    };
     const mock = setup(success(shop), categories(), success(snapshot), success({ challenge }));
     const archive = new Blob(["ZIP"], { type: "application/zip" });
     createShopArchive.mockResolvedValueOnce(archive);
@@ -866,8 +870,10 @@ it.each(["edit", "delete"])(
       const button = screen.getByRole("button", { name: downloadLabel });
       fireEvent.click(button);
       fireEvent.click(button);
-      await waitFor(() => expect(downloads).toEqual(["shopdaten-2.zip"]));
-      expect(createShopArchive).toHaveBeenCalledWith(snapshot);
+      await waitFor(() =>
+        expect(downloads).toEqual(["2026-12-17_shopdata_Basislager_Karlsruhe.zip"]),
+      );
+      expect(createShopArchive).toHaveBeenCalledWith(snapshot, undefined);
       expect(create).toHaveBeenCalledWith(archive);
       await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:test"));
       expect(mock).toHaveBeenCalledTimes(3);

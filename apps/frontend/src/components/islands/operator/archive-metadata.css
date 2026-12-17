@@ -71,6 +71,26 @@
   color: var(--ds-text-muted);
 }
 
+.operator-card dd:has(p, ul, ol, .chips) {
+  white-space: normal;
+}
+.operator-card dd p + p {
+  margin-top: 0.75rem;
+}
+.operator-card dd:has(p, ol, ul:not([class])) {
+  color: var(--ds-text);
+  line-height: 1.625;
+}
+.operator-card .operator-body > .archive-visual {
+  padding-inline: 0;
+}
+.choice-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .archive-logo {
   display: block;
   max-width: min(100%, 6rem);
@@ -114,21 +134,54 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.75rem), 1fr));
   font-size: 0.75rem;
   line-height: 1rem;
-  font-weight: 600;
-  color: var(--ds-accent-text);
+  color: var(--ds-text);
   text-align: center;
 }
 
+.operator-card .archive-regions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container (min-width:16rem) {
+  .operator-card .archive-regions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (min-width:26rem) {
+  .operator-card .archive-regions {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
 .operator-card .archive-regions li,
 .archive-payments li {
   display: flex;
+  position: relative;
+  border-radius: var(--radius-control);
+  background: var(--ds-input-bg);
+  border: 1px solid var(--ds-border);
+  padding: 0.5rem;
   flex-direction: column;
   align-items: center;
   gap: 0.25rem;
 }
 
-.operator-card .archive-regions span,
-.archive-payments li > span {
+.operator-card li[data-selected="true"] {
+  border-color: var(--ds-accent-text);
+  color: var(--ds-accent-text);
+  box-shadow: inset 0 0 0 2px var(--ds-accent-text);
+  background: var(--ds-accent-tint);
+  font-weight: 600;
+}
+.operator-card li[data-selected] > svg {
+  position: absolute;
+  right: 0.25rem;
+  top: 0.25rem;
+  width: 1rem;
+  height: 1rem;
+}
+.archive-payments [data-selected="false"] img {
+  filter: grayscale(1) contrast(0.5) brightness(1.15) sepia(0.3) hue-rotate(-10deg) saturate(1.1);
+}
+.operator-card li[data-selected] > span[aria-hidden] {
   display: grid;
   place-items: center;
   height: 2.25rem;
