@@ -10,7 +10,10 @@ import type { ExportSnapshot } from "@lmaa/shared";
 function raw(path: string) {
   return { default: readFileSync(new URL(path, import.meta.url), "utf8") };
 }
+vi.mock("../../../assets/fonts/fonts.css?raw", () => raw("../../../assets/fonts/fonts.css"));
 vi.mock("./archive.css?raw", () => raw("./archive.css"));
+vi.mock("./archive-metadata.css?raw", () => raw("./archive-metadata.css"));
+vi.mock("../../../styles/paper.css?raw", () => raw("../../../styles/paper.css"));
 vi.mock("./operator.css?raw", () => raw("./operator.css"));
 vi.mock("../../../../../../packages/shared/styles/history.css?raw", () =>
   raw("../../../../../../packages/shared/styles/history.css"),
@@ -107,6 +110,27 @@ it("ships the three offline views with the same data and local assets", async ()
   } finally {
     fetch.mockRestore();
   }
+});
+
+const locatedShop = {
+  ...fixture.shop,
+  headquarters: { ...fixture.shop.headquarters, latitude: 48.2082, longitude: 16.3738 },
+};
+
+it("preserves the offline location and shop facts including the last edit caption", async () => {
+  const { html } = await extract({ ...fixture, shop: locatedShop });
+  const detail = html.split('<article id="historie">')[0];
+  for (const text of [
+    "Standort",
+    "archive-map",
+    "Leinen",
+    "Deutschland",
+    "Zuletzt vom Shopbetreiber geändert am",
+  ])
+    expect(detail.includes(text), text).toBe(true);
+  const empty = await extract({ ...fixture, history: [] });
+  expect(empty.html).toContain("Erstellt am");
+  expect(empty.html).not.toContain("archive-map");
 });
 
 it("labels editorial changes in the summary and details", async () => {
@@ -239,7 +263,7 @@ it.runIf(process.env.PUPPETEER_CORE && process.env.CHROME_BIN)(
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
       await mkdir(join(dir, "assets"));
       for (const history of [historyEntries, []]) {
-        const { files } = await extract({ ...fixture, history });
+        const { files } = await extract({ ...fixture, shop: locatedShop, history });
         for (const [path, bytes] of Object.entries(files)) {
           expect(path).toMatch(/^(assets\/)?[\w.-]+$/);
           await writeFile(join(dir, path), bytes);
@@ -364,6 +388,42 @@ it.runIf(process.env.PUPPETEER_CORE && process.env.CHROME_BIN)(
               ).toBe(0);
             }
             if (id === "shopdaten") {
+              const layout = await page.evaluate(() => {
+                const cards = [
+                  ...document.querySelectorAll<HTMLElement>("#shopdaten .operator-card"),
+                ];
+                const groups = new Map<number, number>();
+                const gaps: number[] = [];
+                for (const card of cards.sort((a, b) => a.offsetTop - b.offsetTop)) {
+                  const rect = card.getBoundingClientRect();
+                  const prev = groups.get(rect.left);
+                  if (prev !== undefined) gaps.push(rect.top - prev);
+                  groups.set(rect.left, rect.bottom);
+                }
+                return {
+                  headingSize: getComputedStyle(cards[0].querySelector(".operator-header")!)
+                    .fontSize,
+                  headingHeight: cards[0].querySelector(".operator-header")!.getBoundingClientRect()
+                    .height,
+                  labelSize: getComputedStyle(cards[0].querySelector("dt")!).fontSize,
+                  columns: groups.size,
+                  gaps,
+                  count: cards.length,
+                  bg: getComputedStyle(document.body).backgroundColor,
+                  border: getComputedStyle(document.querySelector("#shopdaten dd")!).borderWidth,
+                  font: getComputedStyle(document.querySelector("#shopdaten .operator-header")!)
+                    .fontFamily,
+                };
+              });
+              expect(layout.bg).toBe("rgb(248, 246, 242)");
+              expect(layout.count).toBe(8);
+              expect(layout.columns).toBe(width === 1280 ? 2 : 1);
+              for (const gap of layout.gaps) expect(gap).toBeCloseTo(31.5, 0);
+              expect(layout.font).toContain("Barlow Condensed");
+              expect(layout.headingSize).toBe("20.25px");
+              expect(layout.headingHeight).toBe(45);
+              expect(layout.labelSize).toBe("15.75px");
+              expect(layout.border).toBe("0px");
               expect(result.text).toContain("Kontakt-E-Mail");
               expect(result.text).toContain(fixture.shop.contactEmail);
             }

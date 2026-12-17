@@ -684,7 +684,7 @@ export default function OperatorEditor({ id }: { id: number }) {
       )}
       {stage === "edit" && session && (
         <>
-          <div className="flex flex-col gap-3 min-[440px]:flex-row min-[440px]:flex-wrap min-[440px]:justify-between">
+          <div className="flex flex-col gap-3 min-[440px]:flex-row min-[440px]:flex-wrap">
             {downloadButton}
             <a
               href={shopDetailPath(session.base.slug)}
@@ -694,7 +694,12 @@ export default function OperatorEditor({ id }: { id: number }) {
             >
               Öffentlichen Eintrag ansehen
             </a>
-            <button type="button" className={sessionAction} disabled={busy} onClick={logout}>
+            <button
+              type="button"
+              className={sessionAction + " min-[440px]:ml-auto"}
+              disabled={busy}
+              onClick={logout}
+            >
               Abmelden
             </button>
           </div>

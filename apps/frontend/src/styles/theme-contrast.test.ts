@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 
 /*
  * Holds every text and control pair of the site's two themes, Papier and
- * Salon, to WCAG AA. The values are read from the two stylesheets the site
- * ships, the shared token file and `global.css`, so a token that moves is
+ * Salon, to WCAG AA. The values are read from the stylesheets the site
+ * ships, the shared token file `paper.css` and `global.css`, so a token that moves is
  * measured where it is stated rather than copied into this file.
  */
 
@@ -156,7 +156,7 @@ function amount(text: string, percentOf: number): number {
 }
 
 /**
- * Evaluates a colour value of the forms the two stylesheets use: hex, rgb,
+ * Evaluates a colour value of the forms the stylesheets use: hex, rgb,
  * hsl, oklch, `transparent`, `var()` and `color-mix(in srgb, …)`.
  *
  * @param value - The value as written.
@@ -284,9 +284,10 @@ const tokens = readFileSync(
   "utf8",
 );
 const site = readFileSync(resolve(frontendRoot, "src/styles/global.css"), "utf8");
+const light = readFileSync(resolve(frontendRoot, "src/styles/paper.css"), "utf8");
 const papier: Theme = new Map([
   ...declarationsOf(tokens, ":root"),
-  ...declarationsOf(site, ":root"),
+  ...declarationsOf(light, ":root"),
 ]);
 const salon: Theme = new Map([...papier, ...declarationsOf(site, "html.dark")]);
 
