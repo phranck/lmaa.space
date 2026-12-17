@@ -260,13 +260,16 @@ export function ShopTable({ shops, showBounces, onEdit, sort, onSortChange }: Sh
   );
 
   return (
-    <DataTable
-      columns={columns}
-      data={shops}
-      getRowKey={(s: AdminShopListItem) => s.id}
-      stickyHeader
-      sort={sort}
-      onSortChange={onSortChange}
-    />
+    // Reserve room for the name and delivery badge beside the fixed-width columns.
+    <div className="min-w-[64rem]">
+      <DataTable
+        columns={columns}
+        data={shops}
+        getRowKey={(s: AdminShopListItem) => s.id}
+        stickyHeader
+        sort={sort}
+        onSortChange={onSortChange}
+      />
+    </div>
   );
 }

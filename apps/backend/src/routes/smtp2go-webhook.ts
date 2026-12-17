@@ -11,18 +11,25 @@ import { operatorMail } from "../db/schema.js";
 import { logger } from "../lib/logger.js";
 import { providerMessageDigest, smtp2goId } from "../lib/smtp2go-id.js";
 import { recordOperatorBounce } from "../repositories/operator-bounces.js";
+import { recordOperatorDelivery } from "../repositories/operator-deliveries.js";
 import { repeatKind } from "../services/operator-dispatch.js";
 
 const eventSchema = z.object({
   event: z.string().min(1),
 });
-const bounceSchema = z.object({
+const messageSchema = z.object({
   email_id: z.string().transform(smtp2goId),
-  bounce: z.enum(["hard", "soft"]),
   time: z.unknown(),
   sendtime: z.unknown().optional(),
-  message: z.string().nullish(),
 });
+const deliveryEventSchema = z.discriminatedUnion("event", [
+  messageSchema.extend({ event: z.literal("delivered") }),
+  messageSchema.extend({
+    event: z.literal("bounce"),
+    bounce: z.enum(["hard", "soft"]),
+    message: z.string().nullish(),
+  }),
+]);
 
 // SMTP2GO reports UTC. Treat a timestamp without a zone as UTC even on local hosts.
 function timestamp(value: unknown) {
@@ -46,7 +53,7 @@ function timestamp(value: unknown) {
 function fail(c: Context, status: 400 | 401 | 413 | 415 | 503, code: string, message: string) {
   const errorId = crypto.randomUUID();
   const details = {
-    operation: "smtp2go.bounce",
+    operation: "smtp2go.webhook",
     requestId: c.get("requestId"),
     status,
     code,
@@ -84,8 +91,8 @@ smtp2goWebhookRoutes.post(
     const event = eventSchema.safeParse(payload);
     const invalid = () => fail(c, 400, "WEBHOOK_INVALID", "Invalid SMTP2GO event");
     if (!event.success) return invalid();
-    if (event.data.event !== "bounce") return c.body(null, 204);
-    const result = bounceSchema.safeParse(payload);
+    if (event.data.event !== "bounce" && event.data.event !== "delivered") return c.body(null, 204);
+    const result = deliveryEventSchema.safeParse(payload);
     if (!result.success || !result.data.email_id) return invalid();
     const occurredAt = timestamp(result.data.time);
     const sentAt = timestamp(result.data.sendtime);
@@ -104,13 +111,13 @@ smtp2goWebhookRoutes.post(
         )
         .limit(1);
       if (!mail) {
-        // An immediate bounce can precede the commit of the provider acceptance.
+        // An immediate event can precede the commit of the provider acceptance.
         const age = Date.now() - (sentAt ?? occurredAt).getTime();
         if (age >= -60000 && age < 120000)
           return fail(c, 503, "WEBHOOK_PENDING", "Waiting for mail correlation");
         logger.info(
           {
-            operation: "smtp2go.bounce",
+            operation: `smtp2go.${result.data.event}`,
             requestId: c.get("requestId"),
             status: 204,
             outcome: "unmatched",
@@ -119,14 +126,18 @@ smtp2goWebhookRoutes.post(
         );
         return c.body(null, 204);
       }
-      await recordOperatorBounce(db, {
-        eventKey,
-        shopId: mail.shopId,
-        mailId: mail.mailId,
-        type: result.data.bounce,
-        reason: result.data.message ?? "",
-        occurredAt,
-      });
+      if (result.data.event === "delivered") {
+        await recordOperatorDelivery(db, { mailId: mail.mailId, deliveredAt: occurredAt });
+      } else {
+        await recordOperatorBounce(db, {
+          eventKey,
+          shopId: mail.shopId,
+          mailId: mail.mailId,
+          type: result.data.bounce,
+          reason: result.data.message ?? "",
+          occurredAt,
+        });
+      }
       return c.body(null, 204);
     } catch {
       return fail(c, 503, "WEBHOOK_STORAGE", "Unable to record delivery event");

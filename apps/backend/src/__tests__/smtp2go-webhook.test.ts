@@ -44,6 +44,19 @@ async function post(
       body: JSON.stringify(data),
     });
 }
+function mailFixture() {
+  const fixture = new DatabaseSync(":memory:");
+  fixture.exec(
+    "CREATE TABLE operator_mail(id integer primary key,shop_id integer,kind text,outcome text,provider_message_digest text)",
+  );
+  query.mockImplementation(async (sql: string, params: string[]) => {
+    const statement = fixture.prepare(sql.replace(/\$\d+/g, "?"));
+    statement.setReturnArrays(true);
+    return { rows: statement.all(...params) };
+  });
+  return fixture;
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   config.SMTP2GO_WEBHOOK_TOKEN = token;
@@ -68,7 +81,7 @@ it("rejects malformed bounces and ignores other events without a lookup", async 
     { time: "bad" },
   ])
     expect((await post({ ...event, ...extra })).status).toBe(400);
-  expect((await post({ ...event, event: "delivered" })).status).toBe(204);
+  expect((await post({ ...event, event: "opened" })).status).toBe(204);
   expect(query).not.toHaveBeenCalled();
 });
 it.each(["soft", "hard"])(
@@ -130,18 +143,13 @@ it("persists one sanitized event through the repository despite replay and spoof
     typeof import("../repositories/operator-bounces.js")
   >("../repositories/operator-bounces.js");
   save.mockImplementation(recordOperatorBounce);
-  const fixture = new DatabaseSync(":memory:");
+  const fixture = mailFixture();
   try {
     fixture.exec(`
- CREATE TABLE operator_mail(id integer primary key,shop_id integer,kind text,outcome text,provider_message_digest text);
  CREATE TABLE operator_bounces(event_key text primary key, shop_id integer,mail_id integer,type text,reason text,occurred_at text);
  `);
     fixture.prepare("INSERT INTO operator_mail VALUES (7,42,'invitation','accepted',?)").run(key);
-    query.mockImplementation(async (sql: string, params: string[]) => {
-      const statement = fixture.prepare(sql.replace(/\$\d+/g, "?"));
-      statement.setReturnArrays(true);
-      return { rows: statement.all(...params) };
-    });
+
     const data = {
       ...event,
       message: "550 5.1.1 user unknown private@example.invalid",
@@ -165,4 +173,81 @@ it("persists one sanitized event through the repository despite replay and spoof
   } finally {
     fixture.close();
   }
+});
+
+const delivered = {
+  event: "delivered",
+  email_id: emailId,
+  time: event.time,
+  sendtime: event.sendtime,
+};
+
+it("authenticates and correlates delivery by accepted mail digest, ignoring supplied IDs", async () => {
+  expect((await post(delivered, "")).status).toBe(401);
+  expect(query).not.toHaveBeenCalled();
+  expect((await post({ ...delivered, shopId: 55, mailId: 99 })).status).toBe(204);
+  expect(query.mock.calls[0]?.[1]).toEqual(expect.arrayContaining([key, "accepted"]));
+  expect(query.mock.calls.at(-1)?.[0]).toContain('insert into "operator_deliveries"');
+  expect(query.mock.calls.at(-1)?.[1]).toEqual([123, "2026-01-03T14:15:16.000Z"]);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("rejects malformed deliveries before any lookup", async () => {
+  for (const extra of [{ email_id: "" }, { time: undefined }, { time: "bad" }, { sendtime: "bad" }])
+    expect((await post({ ...delivered, ...extra })).status).toBe(400);
+  expect(query).not.toHaveBeenCalled();
+});
+
+it("retries early delivery and storage failures without disclosing the payload", async () => {
+  query.mockResolvedValueOnce({ rows: [] });
+  const now = new Date().toISOString();
+  const early = await post({ ...delivered, time: now, sendtime: now });
+  expect(early.status).toBe(503);
+  expect((await early.json()).error.code).toBe("WEBHOOK_PENDING");
+  query
+    .mockResolvedValueOnce({ rows: [[7, 42]] })
+    .mockRejectedValueOnce(new Error("private@example.invalid"));
+  const failure = await post(delivered);
+  expect(failure.status).toBe(503);
+  const body = await failure.json();
+  expect(body.error.code).toBe("WEBHOOK_STORAGE");
+  expect(JSON.stringify([body, log.mock.calls])).not.toMatch(/private|1er8bV/);
+});
+
+it("records one delivery on concurrent replay and excludes failed, unrelated and unknown mail", async () => {
+  const fixture = mailFixture();
+  try {
+    fixture.exec(`
+      CREATE TABLE operator_deliveries(mail_id integer primary key,delivered_at text not null);
+    `);
+    const insert = fixture.prepare("INSERT INTO operator_mail VALUES (?,42,?,?,?)");
+    insert.run(7, "notification-repeat", "accepted", key);
+    for (const [id, kind, outcome] of [
+      [8, "code", "accepted"],
+      [9, "approval", "failed"],
+    ] as const) {
+      insert.run(id, kind, outcome, createHash("sha256").update(kind).digest("hex"));
+    }
+
+    for (const email_id of ["code", "approval", "unmatched"])
+      expect((await post({ ...delivered, email_id, mailId: 7 })).status).toBe(204);
+    expect(fixture.prepare("SELECT * FROM operator_deliveries").all()).toEqual([]);
+    const replies = await Promise.all([post(delivered), post({ ...delivered, id: "other" })]);
+    expect(replies.map((r) => r.status)).toEqual([204, 204]);
+    expect((await post({ ...delivered, time: "2026-01-03 14:15:17" })).status).toBe(204);
+    expect(fixture.prepare("SELECT * FROM operator_deliveries").all()).toEqual([
+      { mail_id: 7, delivered_at: "2026-01-03T14:15:16.000Z" },
+    ]);
+  } finally {
+    fixture.close();
+  }
+});
+
+it("reports inserted and duplicate to the verified backfill caller", async () => {
+  const { recordOperatorDelivery } = await import("../repositories/operator-deliveries.js");
+  const input = { mailId: 7, deliveredAt: new Date("2026-01-03T14:15:16Z") };
+  const db = drizzle(query);
+  query.mockResolvedValueOnce({ rows: [[7]] }).mockResolvedValueOnce({ rows: [] });
+  expect(await recordOperatorDelivery(db, input)).toBe("inserted");
+  expect(await recordOperatorDelivery(db, input)).toBe("duplicate");
 });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { sql, type SQLWrapper } from "drizzle-orm";
 
 export function recipientDigest(address: string): string {
   return createHash("sha256").update(address.trim().toLowerCase()).digest("hex");
@@ -22,34 +22,32 @@ function currentDigest(contact: SQLWrapper) {
 
 const invitationKinds = sql`('approval', 'invitation', 'notification', 'notification-repeat')`;
 
-// Order attempts by reservation ID, not callback arrival. A successful repeat
-// retires every earlier bounce even if the shop later changes address again.
-export function correctedBouncePredicate(
-  shopId: SQLWrapper,
-  contactEmail: SQLWrapper,
-): SQL<boolean> {
-  return sql<boolean>`EXISTS (
-    SELECT 1
-    FROM operator_bounces bounce
-    JOIN operator_mail original ON original.id = bounce.mail_id AND original.shop_id = bounce.shop_id
-    JOIN operator_profiles profile ON profile.shop_id = bounce.shop_id
-    JOIN shops active_shop ON active_shop.id = bounce.shop_id
-    JOIN shop_slugs canonical ON canonical.shop_id = bounce.shop_id
-    WHERE bounce.shop_id = ${shopId}
-      AND active_shop.visibility = 'public' AND active_shop.is_active AND canonical.slug <> ''
-      AND profile.invitation_sent AND profile.invitation_state = 'accepted'
-      AND original.kind IN ${invitationKinds} AND original.outcome = 'accepted'
-      AND original.recipient_digest <> ${currentDigest(contactEmail)}
-      AND NOT EXISTS (
-        SELECT 1 FROM operator_mail attempt
-        WHERE attempt.shop_id = bounce.shop_id AND attempt.id > original.id
-          AND (attempt.kind IN ${invitationKinds} OR attempt.kind = 'reconciliation')
-          AND attempt.outcome IN ('accepted','sending','unknown')
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM operator_bounces unresolved
-        WHERE unresolved.shop_id = bounce.shop_id AND unresolved.mail_id IS NULL
-          AND (unresolved.occurred_at, unresolved.event_key) > (bounce.occurred_at, bounce.event_key)
-      )
-  )`;
-}
+// A delayed callback from an older attempt cannot replace the most recent
+// bounced invitation. Unlinked imports can only be compared by event time.
+export const effectiveBounces = sql`(
+  SELECT bounce.shop_id, bounce.occurred_at, bounce.reason,
+    CASE WHEN original.recipient_digest <> ${currentDigest(sql`contact.contact_email`)}
+      THEN 'corrected' ELSE bounce.type END AS type
+  FROM operator_bounces bounce
+  JOIN shops contact ON contact.id = bounce.shop_id
+  LEFT JOIN operator_mail original ON original.id = bounce.mail_id
+    AND original.shop_id = bounce.shop_id
+    AND original.kind IN ${invitationKinds} AND original.outcome = 'accepted'
+  WHERE bounce.event_key = (
+    SELECT candidate.event_key FROM operator_bounces candidate
+    WHERE candidate.shop_id = bounce.shop_id
+      AND (candidate.mail_id IS NULL OR candidate.mail_id = (
+        SELECT max(linked.mail_id) FROM operator_bounces linked
+        WHERE linked.shop_id = bounce.shop_id
+      ))
+    ORDER BY candidate.occurred_at DESC, candidate.event_key DESC LIMIT 1
+  )
+  -- A bounce takes precedence over conflicting delivery for the same attempt.
+  AND NOT EXISTS (
+    SELECT 1 FROM operator_mail attempt
+    JOIN operator_deliveries delivery ON delivery.mail_id = attempt.id
+    WHERE attempt.shop_id = bounce.shop_id AND attempt.id > original.id
+      AND attempt.kind IN ${invitationKinds} AND attempt.outcome = 'accepted'
+      AND attempt.recipient_digest = ${currentDigest(sql`contact.contact_email`)}
+  )
+)`;
