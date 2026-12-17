@@ -10,6 +10,8 @@ import {
 import { useEffect, useMemo, useReducer } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
+import type { ShopBounceFilter } from "@lmaa/shared";
+
 import { AlertDialog } from "@/components/ui/AlertDialog.tsx";
 import { ContentUnavailableView } from "@/components/ui/ContentUnavailableView.tsx";
 import { DashboardIconButton } from "@/components/ui/DashboardButton.tsx";
@@ -48,6 +50,24 @@ import {
   useShopVisibilityCounts,
 } from "./hooks/useAdminShops.ts";
 import { OperatorCampaign } from "./OperatorCampaign.tsx";
+
+const bounceFilters: ShopBounceFilter[] = ["all", "with", "without", "hard", "soft"];
+const bounceLabels = {
+  de: {
+    all: "Alle Zustellstatus",
+    with: "Mit Bounce",
+    without: "Ohne Bounce",
+    hard: "Hard Bounce",
+    soft: "Soft Bounce",
+  },
+  en: {
+    all: "All delivery statuses",
+    with: "With bounce",
+    without: "Without bounce",
+    hard: "Hard Bounce",
+    soft: "Soft Bounce",
+  },
+};
 
 type ShopsMessages = ReturnType<typeof useI18n>["messages"]["shops"];
 type ShopCategoryOption = { name: string; slug: string };
@@ -243,13 +263,24 @@ function ShopsFooterSearch({
  * @returns Shops administration page.
  */
 export function ShopsPage() {
-  const { messages } = useI18n();
+  const { messages, locale } = useI18n();
   const shopsMessages = messages.shops;
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: categories = [] } = useAdminCategories();
+  const showBounces = user?.role === "admin" || user?.role === "owner";
+  const bounce = showBounces ? searchParams.get("bounce") : null;
+  const bounceFilter = bounceFilters.find((value) => value === bounce) ?? "all";
+
+  function changeBounceFilter(value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (value === "all") next.delete("bounce");
+    else next.set("bounce", value);
+    setSearchParams(next, { replace: true });
+  }
+
   const search = searchParams.get("q") ?? "";
   const visibilityStorageKey = getSegmentedStorageKey(user?.id, "shops:list:visibility");
   const urlVisibilityFilter = parseShopsVisibilityFilter(searchParams.get("visibility"));
@@ -319,6 +350,7 @@ export function ShopsPage() {
 
   const { data: shops = [], isLoading } = useAdminShops(
     visibilityFilter === "all" ? undefined : visibilityFilter,
+    bounceFilter,
   );
   const { data: counts } = useShopVisibilityCounts();
 
@@ -345,12 +377,18 @@ export function ShopsPage() {
   const activeVisibilityLabel =
     filterOptions.find((option) => option.value === visibilityFilter)?.label ??
     shopsMessages.filters.public;
-  const emptyShopsTitle =
-    visibilityFilter === "all"
-      ? shopsMessages.noShops
-      : `${shopsMessages.noFilteredShopsPrefix} „${activeVisibilityLabel}“.`;
-  const emptyShopsHint =
-    visibilityFilter === "all" ? shopsMessages.noShopsHint : shopsMessages.noFilteredShopsHint;
+  const activeFilters = [
+    visibilityFilter !== "all" && activeVisibilityLabel,
+    bounceFilter !== "all" && bounceLabels[locale][bounceFilter],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const emptyShopsTitle = activeFilters
+    ? `${shopsMessages.noFilteredShopsPrefix} „${activeFilters}“.`
+    : shopsMessages.noShops;
+  const emptyShopsHint = activeFilters
+    ? shopsMessages.noFilteredShopsHint
+    : shopsMessages.noShopsHint;
 
   function handleSortChange(nextSort: SortState | null) {
     writeStoredTableSort(sortStorageKey, nextSort, SHOP_SORTABLE_COLUMNS);
@@ -401,7 +439,22 @@ export function ShopsPage() {
   return (
     <PageLayout className="min-h-auto">
       <PageHeader title={shopsMessages.title}>
-        {(user?.role === "admin" || user?.role === "owner") && <OperatorCampaign />}
+        {showBounces && (
+          <>
+            <OperatorCampaign />
+            <DashboardCombobox
+              className="w-44"
+              aria-label={bounceLabels[locale][bounceFilter]}
+              portal
+              value={bounceFilter}
+              options={bounceFilters.map((value) => ({
+                value,
+                label: bounceLabels[locale][value],
+              }))}
+              onValueChange={changeBounceFilter}
+            />
+          </>
+        )}
         <ShopsHeaderActions
           categoryFilter={categoryFilter}
           categoryFilterOptions={categoryFilterOptions}
@@ -464,6 +517,7 @@ export function ShopsPage() {
           <div className="-mx-3 -mt-3">
             <ShopTable
               shops={filtered}
+              showBounces={showBounces}
               sort={sort}
               onSortChange={handleSortChange}
               onEdit={(shop) =>

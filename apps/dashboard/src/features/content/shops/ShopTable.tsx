@@ -29,11 +29,13 @@ import { getRegionOptions } from "@/features/content/shops/shop-form-i18n.ts";
 import type { DashboardLocale } from "@/i18n/messages.ts";
 import { FRONTEND_URL } from "@/lib/env.ts";
 
+import { OperatorBounce } from "./OperatorBounce.tsx";
 import { ShopColumnId } from "./shop-filter-state.ts";
 import { resolveShopRowDate, shopRowDateSortValue } from "./shop-row-date.ts";
 
 interface ShopTableProps {
   shops: AdminShopListItem[];
+  showBounces: boolean;
   onEdit: (shop: AdminShopListItem) => void;
   sort: SortState | null;
   onSortChange: (sort: SortState | null) => void;
@@ -97,7 +99,7 @@ function formatReminderTitle(
  * @param props - Shop rows and row-level action callbacks.
  * @returns Data table with sticky header.
  */
-export function ShopTable({ shops, onEdit, sort, onSortChange }: ShopTableProps) {
+export function ShopTable({ shops, showBounces, onEdit, sort, onSortChange }: ShopTableProps) {
   const { locale, messages } = useI18n();
   const shopsMessages = messages.shops;
   const regionOptions = getRegionOptions(locale);
@@ -143,6 +145,7 @@ export function ShopTable({ shops, onEdit, sort, onSortChange }: ShopTableProps)
                   <ClockIcon weight="duotone" className="size-3.5" />
                 </span>
               )}
+              {showBounces && shop.latestBounce && <OperatorBounce bounce={shop.latestBounce} />}
               <VisibilityBadge visibility={shop.visibility} />
             </div>
             <a
@@ -263,7 +266,7 @@ export function ShopTable({ shops, onEdit, sort, onSortChange }: ShopTableProps)
         ),
       },
     ],
-    [locale, onEdit, regionOptions, shopsMessages],
+    [locale, onEdit, regionOptions, shopsMessages, showBounces],
   );
 
   return (

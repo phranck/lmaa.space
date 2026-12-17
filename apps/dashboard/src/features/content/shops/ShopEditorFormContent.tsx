@@ -147,6 +147,7 @@ export function ShopEditorFormContent({
           key={controller.activeShop.id}
           id={controller.activeShop.id}
           name={controller.activeShop.name}
+          latestBounce={controller.activeShop.latestBounce}
         />
       )}
     </div>

@@ -14,7 +14,7 @@ vi.mock("@/context/I18nContext.tsx", () => ({
     messages: { common: {}, shops: { editCard: {} }, submissions: {} },
   }),
 }));
-const auth = vi.hoisted(() => ({ user: null as null | { role: string } }));
+const auth = vi.hoisted(() => ({ user: { id: 7, role: "moderator" } }));
 vi.mock("@/features/auth/AuthContext.tsx", () => ({ useAuth: () => auth }));
 vi.mock("@/features/content/hooks/useAdminCategories.ts", () => ({
   useAdminCategories: () => ({ data: [] }),
@@ -31,7 +31,7 @@ vi.mock("@/lib/hooks/usePersistedTextareaHeight.ts", () => ({
 vi.mock("../shop-form-i18n.ts", () => ({ getShopEditFormI18n: () => ({}) }));
 afterEach(() => {
   cleanup();
-  auth.user = null;
+  auth.user.role = "moderator";
   vi.clearAllMocks();
 });
 
@@ -45,7 +45,7 @@ it("keeps the original version on refetch, retains the draft and exposes one con
     contactEmail: "old@example.test",
     updatedAt: "2026-01-01T12:00:00.000Z",
   };
-  client.setQueryData(["shop", 1], shop);
+  client.setQueryData(["shop", 1, auth.user.id, auth.user.role], shop);
   const { result } = renderHook(() => useShopEditorController({ shopId: 1 }), {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -57,7 +57,7 @@ it("keeps the original version on refetch, retains the draft and exposes one con
     contactEmail: "new@example.test",
     updatedAt: "2026-01-01T13:00:00.000Z",
   };
-  client.setQueryData(["shop", 1], fresh);
+  client.setQueryData(["shop", 1, auth.user.id, auth.user.role], fresh);
   await waitFor(() => expect(result.current.activeShop?.contactEmail).toBe(fresh.contactEmail));
   const conflict = Object.assign(new Error("Please reload"), { code: "SHOP_STALE", status: 409 });
   vi.mocked(api.patch).mockRejectedValueOnce(conflict);
@@ -87,7 +87,7 @@ it("advances the draft version after its own successful save", async () => {
     categories: [],
     updatedAt: "2026-01-01T12:00:00.000Z",
   };
-  client.setQueryData(["shop", 1], shop);
+  client.setQueryData(["shop", 1, auth.user.id, auth.user.role], shop);
   const saved = { ...shop, updatedAt: "2026-01-01T13:00:00.000Z" };
   vi.mocked(api.get).mockResolvedValue(saved);
   vi.mocked(api.patch).mockResolvedValue(saved);
@@ -110,7 +110,7 @@ it("advances the draft version after its own successful save", async () => {
 it.each([null, "https://original.test/og.jpg"])(
   "uses the original OG value %s while setting and removing a logo",
   async (originalImage) => {
-    auth.user = { role: "admin" };
+    auth.user.role = "admin";
     const client = new QueryClient();
     const shop = {
       id: 1,
@@ -120,7 +120,7 @@ it.each([null, "https://original.test/og.jpg"])(
       updatedAt: "2026-01-01T12:00:00.000Z",
       ogImage: "https://frontend.test/api/v1/shop-logos/1/hash.webp",
     };
-    client.setQueryData(["shop", 1], shop);
+    client.setQueryData(["shop", 1, auth.user.id, auth.user.role], shop);
     const profile = { originalImage, logo: "data:image/webp;base64,fixture" };
     vi.mocked(api.get).mockResolvedValue(profile);
     vi.mocked(api.patch).mockResolvedValue(shop);

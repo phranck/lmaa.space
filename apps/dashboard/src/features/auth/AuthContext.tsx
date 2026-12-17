@@ -70,6 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api.post("/admin/logout").catch(() => {});
+    queryClient.removeQueries({ queryKey: ["shops-admin"] });
+    queryClient.removeQueries({ queryKey: ["shop"] });
     queryClient.setQueryData(authMeQueryKey, null);
     queryClient.setQueryData(authSetupQueryKey, { needsSetup: false });
   }, [queryClient]);

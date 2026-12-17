@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { I18nProvider } from "@/context/I18nContext.tsx";
+import { api } from "@/lib/api.ts";
+
+import { OperatorSection } from "./OperatorSection.tsx";
+import { ShopsPage } from "./ShopsPage.tsx";
+
+const account = { role: "admin" };
+const hard = {
+  type: "hard",
+  reason: "550 <mailbox> missing",
+  occurredAt: "2026-12-17T09:00:00Z",
+} as const;
+const soft = { ...hard, type: "soft", reason: "Mailbox full" };
+const shops = [hard, soft, null].map((latestBounce, id) => ({
+  id: id + 1,
+  name: ["Alpha", "Bravo", "Charlie"][id],
+  url: "https://example.test",
+  categories: [],
+  visibility: "public",
+  latestBounce,
+}));
+
+vi.mock("@/features/auth/AuthContext.tsx", () => ({
+  useAuth: () => ({ user: { id: 1, role: account.role, locale: "de" } }),
+}));
+vi.mock("@/components/ui/PageHeader.tsx", () => ({
+  PageHeader: ({ children }: PropsWithChildren) => children,
+}));
+vi.mock("@/components/ui/OverlayCard.tsx", () => ({ OverlayCard: () => null }));
+vi.mock("@/components/ui/AlertDialog.tsx", () => ({ AlertDialog: () => null }));
+vi.mock("@/components/ui/PageFooter.tsx", () => ({ PageFooter: () => null }));
+vi.mock("./shop-form-i18n.ts", () => ({ getRegionOptions: () => [] }));
+vi.mock("./OperatorCampaign.tsx", () => ({ OperatorCampaign: () => null }));
+vi.mock("./OperatorNotification.tsx", () => ({ OperatorNotification: () => null }));
+vi.mock("@/features/content/hooks/useAdminCategories.ts", () => ({
+  useAdminCategories: () => ({ data: [] }),
+}));
+vi.mock("@/lib/api.ts", () => ({ api: { get: vi.fn() } }));
+
+afterEach(() => {
+  cleanup();
+  account.role = "admin";
+  vi.clearAllMocks();
+});
+
+function list(query = "", rows = shops) {
+  vi.mocked(api.get).mockImplementation(async (path) => (path.endsWith("/counts") ? {} : rows));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/shops" + query]}>
+        <I18nProvider>
+          <ShopsPage />
+        </I18nProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+it("labels bounced invitations without exposing provider text in the list", async () => {
+  list();
+  await screen.findByText("Alpha");
+  expect(screen.getByText("Hard Bounce")).toBeTruthy();
+  expect(screen.getByText("Soft Bounce")).toBeTruthy();
+  expect(screen.queryByText(hard.reason)).toBeNull();
+});
+
+it.each(["all", "with", "without", "hard", "soft", "invalid"])(
+  "requests %s alongside visibility and retains text search",
+  async (filter) => {
+    list("?visibility=onhold&q=bravo&bounce=" + filter);
+    await screen.findByText("Bravo");
+    expect(screen.queryByText("Alpha")).toBeNull();
+    const suffix = ["all", "invalid"].includes(filter) ? "" : "&bounce=" + filter;
+    expect(api.get).toHaveBeenCalledWith("/admin/shops?visibility=onhold" + suffix);
+  },
+);
+
+it("shows the escaped failure reason in the operator section", () => {
+  const props = { id: 1, name: "Alpha", latestBounce: hard };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <I18nProvider>
+        <OperatorSection {...props} />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText(hard.reason)).toBeTruthy();
+});
+
+it("changes the filter without losing visibility or search", async () => {
+  list("?visibility=onhold&q=alpha");
+  await screen.findByText("Alpha");
+  fireEvent.click(screen.getByRole("combobox", { name: /Alle Zustellstatus/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Mit Bounce" }));
+  await screen.findByText("Alpha");
+  expect(api.get).toHaveBeenCalledWith("/admin/shops?visibility=onhold&bounce=with");
+  expect(screen.queryByText("Bravo")).toBeNull();
+});
+
+it("ignores bounce parameters and hides even cached badges for non-admins", async () => {
+  account.role = "moderator";
+  list("?visibility=public&bounce=hard");
+  await screen.findByText("Alpha");
+  expect(api.get).toHaveBeenCalledWith("/admin/shops?visibility=public");
+  expect(screen.queryByText("Hard Bounce")).toBeNull();
+  expect(screen.queryByText("Alle Zustellstatus")).toBeNull();
+});
+
+it("names an active bounce filter in an empty owner view", async () => {
+  account.role = "owner";
+  list("?visibility=all&bounce=soft", []);
+  expect(await screen.findByText(/Keine Shops für .*Soft Bounce/)).toBeTruthy();
+  expect(api.get).toHaveBeenCalledWith("/admin/shops?bounce=soft");
+});
