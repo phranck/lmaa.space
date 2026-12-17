@@ -69,3 +69,5 @@ export * from "./utils/markdown-shortcode-parser.js";
 export { FOOTER_STYLES_CSS, footerStyleVars, resolveFooterHeightPx } from "./footer-styles.js";
 /** Markdown allowed in public shop descriptions. */
 export * from "./utils/shop-description.js";
+
+export type { ExportChange, ExportEvent, ExportSnapshot } from "./operator-export.js";

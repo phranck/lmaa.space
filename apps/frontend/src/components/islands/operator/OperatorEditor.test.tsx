@@ -829,6 +829,117 @@ it("supports keyboard platform choice, escape and invalid profile feedback witho
 });
 
 const challenge = "b".repeat(64);
+const downloadLabel = "Shopdaten herunterladen (ZIP)";
+const createShopArchive = vi.hoisted(() => vi.fn());
+vi.mock("./archive", () => ({ createShopArchive }));
+
+it.each(["edit", "delete"])(
+  "downloads saved shop data once from %s without requesting codes",
+  async (stage) => {
+    const snapshot = { history: [], shop: { id: shop.id } };
+    const mock = setup(success(shop), categories(), success(snapshot), success({ challenge }));
+    const archive = new Blob(["ZIP"], { type: "application/zip" });
+    createShopArchive.mockResolvedValueOnce(archive);
+    const revoke = vi.fn();
+    const create = vi.fn(() => "blob:test");
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = create;
+        static revokeObjectURL = revoke;
+      },
+    );
+    const downloads: string[] = [];
+    const clickLink = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+    try {
+      fireEvent.change(await screen.findByLabelText("Shopname"), {
+        target: { value: "Entwurf" },
+      });
+      if (stage === "delete") await click("Eintrag löschen");
+      const button = screen.getByRole("button", { name: downloadLabel });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await waitFor(() => expect(downloads).toEqual(["shopdaten-2.zip"]));
+      expect(createShopArchive).toHaveBeenCalledWith(snapshot);
+      expect(create).toHaveBeenCalledWith(archive);
+      await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:test"));
+      expect(mock).toHaveBeenCalledTimes(3);
+      expect(mock.mock.calls[2]).toEqual([
+        base + "/export",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
+          body: "{}",
+        }),
+      ]);
+      if (stage === "edit") expect(screen.getByDisplayValue("Entwurf")).toBeTruthy();
+      else {
+        expect(screen.queryByText("Eintrag endgültig löschen")).toBeNull();
+        await click("Löschcode anfordern");
+        await screen.findByLabelText("Achtstelliger Löschcode");
+        expect(mock.mock.calls[3][0]).toBe(base + "/delete-request");
+      }
+    } finally {
+      clickLink.mockRestore();
+    }
+  },
+);
+
+it("keeps a failed ZIP download separate from deletion and locks expired access", async () => {
+  const mock = setup(success(shop), categories(), failure(503), failure(401));
+  await click("Eintrag löschen");
+  await click(downloadLabel);
+  expect((await screen.findByRole("alert")).textContent).toContain("test-id");
+  expect(screen.getByText("Löschcode anfordern")).toBeTruthy();
+  await click(downloadLabel);
+  await screen.findByText(/Zugang ist abgelaufen/);
+  expect(screen.queryByText(downloadLabel)).toBeNull();
+  expect(mock.mock.calls.slice(2).map(([url]) => url)).toEqual([
+    base + "/export",
+    base + "/export",
+  ]);
+});
+
+it("rejects a mismatched shop before creating a ZIP and keeps the editor on archive failure", async () => {
+  const mock = setup(
+    success(shop),
+    categories(),
+    success({ shop: { id: 3 } }),
+    success({ shop: { id: 2 } }),
+  );
+  createShopArchive.mockClear().mockRejectedValueOnce(new Error("Internal archive error"));
+  await click(downloadLabel);
+  expect((await screen.findByRole("alert")).textContent).toContain("ZIP-Datei");
+  expect(createShopArchive).not.toHaveBeenCalled();
+  await click(downloadLabel);
+  expect((await screen.findByRole("alert")).textContent).toContain("ZIP-Datei");
+  expect(createShopArchive).toHaveBeenCalledOnce();
+  expect(screen.getByDisplayValue(shop.name)).toBeTruthy();
+  expect(mock).toHaveBeenCalledTimes(4);
+});
+
+function expectDeletionRecordNotice() {
+  const notice = screen.getByText(/Sperrvermerk/).textContent;
+  for (const detail of [
+    "Sperrvermerk bleibt dauerhaft",
+    "Shop-ID",
+    "Shopname",
+    "zuletzt von der Redaktion bestätigte URL in normalisierter Form",
+    "Vergleichsschlüssel",
+    "Art und Zeitpunkt der Löschung",
+    "öffentliche Grund",
+    "keine Kontaktadresse",
+    "Dieser Shop wurde auf Wunsch des Shopbetreibers entfernt.",
+  ])
+    expect(notice).toContain(detail);
+}
+
 it("warns before requesting a deletion code and restores focus and drafts on cancellation", async () => {
   const mock = setup(success(shop), categories(), success({ challenge }));
   fireEvent.change(await screen.findByLabelText("Kontakt-E-Mail"), {
@@ -837,7 +948,7 @@ it("warns before requesting a deletion code and restores focus and drafts on can
   await click("Eintrag löschen");
   const heading = await screen.findByRole("heading", { name: /Testshop.*endgültig löschen/ });
   expect(document.activeElement).toBe(heading);
-  expect(screen.getByText(/alle zugehörigen Daten im aktiven Verzeichnis/)).toBeTruthy();
+  expectDeletionRecordNotice();
   expect(screen.getByText(/info@shop.test/)).toBeTruthy();
   expect(mock).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("Eintrag endgültig löschen")).toBeNull();
@@ -882,6 +993,7 @@ it("requires explicit deletion success and clears all editor data afterwards", a
   await click("Eintrag endgültig löschen");
   expect(screen.queryByText(/dauerhaft gelöscht/)).toBeNull();
   await screen.findByText(/dauerhaft gelöscht/);
+  expectDeletionRecordNotice();
   expect(mock.mock.calls[2]).toEqual([
     base + "/delete-request",
     expect.objectContaining({ body: JSON.stringify({ revision: shop.revision }) }),

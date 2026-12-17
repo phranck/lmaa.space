@@ -41,7 +41,7 @@ const diagnoses: [RegExp, string][] = [
   [/temporar|try again later/i, "Temporary delivery failure"],
 ];
 
-function safeReason(reason: string) {
+export function safeReason(reason: string) {
   const status = reason.match(/^\s*([45]\d{2})\b(?:[-\s]+([45]\.\d{1,3}\.\d{1,3})\b)?/);
   const normalized = reason
     .toLowerCase()

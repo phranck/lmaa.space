@@ -11,6 +11,7 @@ import {
   readOperatorEditor,
   saveOperatorEditor,
 } from "../services/operator-editor.js";
+import { exportOperatorShop } from "../services/operator-export.js";
 import {
   clearOperatorCookies,
   operatorError,
@@ -31,6 +32,16 @@ operatorEditorRoutes.post("/:id", operatorGuard, async (c) => {
   const id = operatorId(c);
   const body = await c.req.json<unknown>().catch(() => null);
   return ok(c, await saveOperatorEditor(id, operatorSession(c, id), body, c.get("requestId")));
+});
+
+operatorEditorRoutes.post("/:id/export", operatorGuard, async (c) => {
+  const id = operatorId(c);
+  const input = z
+    .object({})
+    .strict()
+    .safeParse(await c.req.json().catch(() => null));
+  if (!input.success) throw new HttpError(422, "Ungültige Exportanfrage.", "OPERATOR_INVALID");
+  return ok(c, await exportOperatorShop(id, operatorSession(c, id)));
 });
 
 const previewBody = z.object({ source: z.string().trim().min(1).max(7_000_000) }).strict();

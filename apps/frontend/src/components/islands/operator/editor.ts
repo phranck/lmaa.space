@@ -1,5 +1,10 @@
 import { shopUpdateSchema } from "@lmaa/contracts";
-import { SHOP_DESCRIPTION_ERROR, type Shop, type ShopHeadquarters } from "@lmaa/shared";
+import {
+  SHOP_DESCRIPTION_ERROR,
+  type ExportSnapshot,
+  type Shop,
+  type ShopHeadquarters,
+} from "@lmaa/shared";
 
 import { descriptionTokens } from "@/lib/shop-description";
 
@@ -44,6 +49,7 @@ export async function operator<T>(
     | "verify"
     | "confirm"
     | "logout"
+    | "export"
     | "logo-preview"
     | "delete-request"
     | "delete" = "",
@@ -66,6 +72,25 @@ export async function operator<T>(
   if (!res.ok && result.error) throw new OperatorError(res.status, result.error);
   if (!res.ok || !result.data) throw new Error("Invalid operator response");
   return result.data;
+}
+
+export async function downloadShopData(id: number) {
+  const snapshot = await operator<ExportSnapshot>(id, "export");
+  if (snapshot.shop.id !== id) throw new Error("Unexpected shop in export");
+  const { createShopArchive } = await import("./archive");
+  const archive = await createShopArchive(snapshot);
+  const url = URL.createObjectURL(archive);
+  const link = document.createElement("a");
+  try {
+    link.href = url;
+    link.download = `shopdaten-${id}.zip`;
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    // Let the browser consume the download before releasing the blob.
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
 }
 
 // Keep editable values separate from server metadata. A stale revision can be
