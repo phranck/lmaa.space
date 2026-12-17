@@ -112,6 +112,24 @@ describe("sendMail (SMTP2GO)", () => {
     expect(recordBackgroundError).not.toHaveBeenCalled();
   });
 
+  it("preserves a validated Reply-To alongside the automatic invitation headers", async () => {
+    const network = stubFetch({
+      ok: true,
+      status: 200,
+      json: { data: { succeeded: 1, failed: 0 } },
+    });
+    const { sendMail } = await loadEmailModule();
+    await sendMail("user@example.com", "Hi", "body", {
+      replyTo: "reply@example.com",
+      automatedOperatorInvitation: true,
+    });
+    expect(JSON.parse(network.mock.calls[0][1].body).custom_headers).toEqual([
+      { header: "Reply-To", value: "reply@example.com" },
+      { header: "Auto-Submitted", value: "auto-generated" },
+      { header: "X-Auto-Response-Suppress", value: "OOF, AutoReply" },
+    ]);
+  });
+
   it("records a background error and returns false on an HTTP error", async () => {
     stubFetch({
       ok: false,
