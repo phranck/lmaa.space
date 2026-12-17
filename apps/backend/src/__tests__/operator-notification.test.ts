@@ -19,6 +19,8 @@ import { adminOperatorRoutes } from "../routes/admin/operator.js";
 const { config, provider, staging, allowed } = vi.hoisted(() => ({
   config: {
     NODE_ENV: "production",
+    SMTP2GO_API_KEY: "fixture",
+    EMAIL_FROM: "sender@example.invalid",
     DASHBOARD_URL: "https://admin.example.invalid",
     FRONTEND_URL: "https://example.invalid",
     IP_HASH_SALT: "fixture",
@@ -123,6 +125,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   fixture.close();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 async function preview(id = 1) {
@@ -186,6 +189,22 @@ it.each([
   expect((await call(input)).status).toBe(409);
   expect(provider).not.toHaveBeenCalled();
   expect(flags()).toEqual([0, 0]);
+});
+it("omits automatic headers on the first manual approval and manual repeats", async () => {
+  const network = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ data: { succeeded: 1, failed: 0 } }),
+  );
+  vi.stubGlobal("fetch", network);
+  provider.mockImplementation(
+    (await vi.importActual<typeof import("../services/email.js")>("../services/email.js")).sendMail,
+  );
+  expect((await call(await body())).status).toBe(200);
+  expect(await preview()).toMatchObject({ repeat: true, state: "accepted" });
+  expect((await call(await body())).status).toBe(200);
+  expect(network).toHaveBeenCalledTimes(2);
+  for (const [, request] of network.mock.calls) {
+    expect(JSON.parse(request.body as string)).not.toHaveProperty("custom_headers");
+  }
 });
 it("reserves once and requires fresh confirmation even after a failed repeat", async () => {
   provider.mockResolvedValueOnce(true).mockResolvedValue(false);

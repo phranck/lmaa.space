@@ -419,6 +419,10 @@ describe("operator mail", () => {
     queueInvitation(42);
     await vi.waitFor(() => expect(sent).toBe(true));
     const message = JSON.parse(provider.mock.calls[0][1].body);
+    expect(message.custom_headers).toEqual([
+      { header: "Auto-Submitted", value: "auto-generated" },
+      { header: "X-Auto-Response-Suppress", value: "OOF, AutoReply" },
+    ]);
     expect(message.subject).toBe("Welcome");
     expect(message.html_body).toContain("Custom text");
     expect(message.html_body).toContain('href="https://example.invalid/edit-shop/42"');
@@ -476,6 +480,10 @@ describe("operator mail", () => {
       sent = false;
       respond(acceptance);
       await operatorMessage(shop, shop.contactEmail, kind, { code: "12345678", token: "fixture" });
+      if (kind !== "approval" && kind !== "invitation")
+        expect(JSON.parse(provider.mock.calls.at(-1)![1].body)).not.toHaveProperty(
+          "custom_headers",
+        );
     }
     expect(provider).toHaveBeenCalledTimes(7);
     for (const [, request] of provider.mock.calls) {

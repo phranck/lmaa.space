@@ -57,6 +57,7 @@ async function dispatch(
   recipient: string | null,
   kind: Kind,
   variables: Record<string, string>,
+  source?: "automated-invitation",
 ): Promise<Outcome> {
   const to = extractRecipientAddress(recipient);
   if (!to) return "failed";
@@ -84,7 +85,7 @@ async function dispatch(
   }
   const rendered = await renderOperatorMail(kind, actual);
   if (!rendered) return "failed";
-  return deliverOperatorMail(contact, to, kind, rendered);
+  return deliverOperatorMail(contact, to, kind, rendered, source);
 }
 
 export async function deliverOperatorMail(
@@ -92,6 +93,7 @@ export async function deliverOperatorMail(
   to: string,
   kind: Kind,
   rendered: { subject: string; html: string },
+  source?: "automated-invitation",
 ): Promise<Outcome> {
   const staging = env.NODE_ENV === "development";
   const subject = rendered.subject || templates[kind][0];
@@ -101,7 +103,11 @@ export async function deliverOperatorMail(
   };
   const accepted = staging
     ? await sendStagingCode(contact, to, subject, rendered.html, onUnknown)
-    : await sendMail(to, subject, rendered.html, { errorSource: "operator-" + kind, onUnknown });
+    : await sendMail(to, subject, rendered.html, {
+        errorSource: "operator-" + kind,
+        onUnknown,
+        automatedOperatorInvitation: source === "automated-invitation",
+      });
   return accepted ? "accepted" : uncertain ? "unknown" : "failed";
 }
 
@@ -182,8 +188,8 @@ export async function inviteOperator(
   const { shop, recipient, rendered, shopPageUrl } = claimed;
   const outcome = await (
     rendered
-      ? deliverOperatorMail(shop, recipient, kind, rendered)
-      : dispatch(shop, shop.contactEmail, kind, { shopPageUrl })
+      ? deliverOperatorMail(shop, recipient, kind, rendered, "automated-invitation")
+      : dispatch(shop, shop.contactEmail, kind, { shopPageUrl }, "automated-invitation")
   ).catch(() => {
     reportFailure(id, "operator." + kind);
     return "unknown" as const;

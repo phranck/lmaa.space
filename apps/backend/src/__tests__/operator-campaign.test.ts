@@ -125,6 +125,8 @@ async function load(environment = "production", databaseUrl = "postgres://localh
   vi.doMock("../config/env.js", () => ({
     env: {
       NODE_ENV: environment,
+      SMTP2GO_API_KEY: "fixture",
+      EMAIL_FROM: "sender@example.invalid",
       DATABASE_URL: databaseUrl,
       DASHBOARD_URL: "http://localhost:3001",
       FRONTEND_URL: "http://localhost:3000",
@@ -142,7 +144,7 @@ async function load(environment = "production", databaseUrl = "postgres://localh
       _subject: string,
       _html: string,
       _options: { onUnknown: () => void },
-    ): boolean => {
+    ): boolean | Promise<boolean> => {
       throw new Error("Unexpected send");
     },
   );
@@ -215,7 +217,29 @@ beforeEach(() => {
     });
   }
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+it("suppresses automatic responses on both initial batch and retry SMTP2GO requests", async () => {
+  const { post, sink } = await load();
+  const network = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ data: { succeeded: 1, failed: 0 } }),
+  );
+  vi.stubGlobal("fetch", network);
+  sink.mockImplementation(
+    (await vi.importActual<typeof import("../services/email.js")>("../services/email.js")).sendMail,
+  );
+  expect((await post(1)).status).toBe(200);
+  expect((await post(2, { action: "retry", at: past })).status).toBe(200);
+  expect(network).toHaveBeenCalledTimes(2);
+  for (const [, request] of network.mock.calls) {
+    expect.soft(JSON.parse(request.body as string).custom_headers).toEqual([
+      { header: "Auto-Submitted", value: "auto-generated" },
+      { header: "X-Auto-Response-Suppress", value: "OOF, AutoReply" },
+    ]);
+  }
+});
 it("locks down the admin route and refuses unrelated actions", async () => {
   const { app, post } = await load();
   expect((await app.request("/campaign", { headers: { role: "moderator" } })).status).toBe(403);

@@ -107,7 +107,12 @@ export async function sendMail(
   to: string,
   subject: string,
   html: string,
-  options?: { replyTo?: string; errorSource?: string; onUnknown?: () => void },
+  options?: {
+    automatedOperatorInvitation?: boolean;
+    replyTo?: string;
+    errorSource?: string;
+    onUnknown?: () => void;
+  },
 ): Promise<boolean> {
   if (isolated) return false;
   return postMail(generalKey, to, subject, html, options);
@@ -141,6 +146,14 @@ async function postMail(
     logger.warn("email reply-to dropped: invalid address");
   }
 
+  const customHeaders = usableReplyTo ? [{ header: "Reply-To", value: usableReplyTo }] : [];
+  if (options?.automatedOperatorInvitation) {
+    customHeaders.push(
+      { header: "Auto-Submitted", value: "auto-generated" },
+      { header: "X-Auto-Response-Suppress", value: "OOF, AutoReply" },
+    );
+  }
+
   const errorSource = options?.errorSource ?? "email";
   logger.info({ operation: errorSource }, "sending email");
 
@@ -159,9 +172,7 @@ async function postMail(
         to: [to],
         subject,
         html_body: html,
-        ...(usableReplyTo
-          ? { custom_headers: [{ header: "Reply-To", value: usableReplyTo }] }
-          : {}),
+        ...(customHeaders.length ? { custom_headers: customHeaders } : {}),
       }),
     });
 
