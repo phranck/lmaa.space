@@ -147,9 +147,8 @@ it.each(["accepted", "reconciled"])(
   async (state) => {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
     const list = ["shops-admin", "public", "corrected", 7, "admin"];
-    const campaign = ["operator-campaign", "live", "corrected"];
+    const invalidate = vi.spyOn(client, "invalidateQueries");
     client.setQueryData(list, state === "accepted" ? [{ id: 42 }] : []);
-    client.setQueryData(campaign, []);
     vi.mocked(api.post).mockResolvedValue({ state });
     if (state === "accepted") {
       await open({ repeat: true, state: "accepted" }, client);
@@ -161,7 +160,7 @@ it.each(["accepted", "reconciled"])(
       fireEvent.click(screen.getByText("Abgleich bestätigen"));
     }
     await screen.findByText("Schließen");
-    expect(client.getQueryState(campaign)?.isInvalidated).toBe(true);
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: ["shops-admin"] });
     expect(client.getQueryState(list)?.isInvalidated).toBe(true);
   },
 );

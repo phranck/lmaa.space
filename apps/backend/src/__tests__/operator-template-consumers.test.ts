@@ -10,10 +10,6 @@ import { emailTemplates, shops, shopSlugs, operatorProfiles } from "../db/schema
 import type { AuthVariables } from "../middleware/auth.js";
 import { emailTemplateRoutes } from "../routes/admin/email-templates.js";
 import { listOperatorApprovalTemplates } from "../services/operator-approval-template.js";
-import {
-  campaignTemplates,
-  renderCampaignTemplate,
-} from "../services/operator-campaign-template.js";
 import { notificationPreview } from "../services/operator-notification.js";
 
 vi.mock("../db/client.js", () => ({ db: {} }));
@@ -46,7 +42,7 @@ beforeEach(() => {
         ")",
     );
   }
-  fixture.exec(`create table app_settings(key,value);
+  fixture.exec(`
     insert into shops(id,name,contact_email,visibility,is_active) values(1,'One','one@example.invalid','public',1);
     insert into shop_slugs(shop_id,slug) values(1,'one');`);
   fixture.exec(
@@ -121,20 +117,6 @@ it.each(["settings", "notification"])(
     expect(choices.find((t) => t.id === 81)?.issues).toContainEqual({ code: "missing_link" });
   },
 );
-it("uses the invitation key for the campaign list and unconfigured dispatch", async () => {
-  const { templates } = await campaignTemplates();
-  expect.soft(templates.filter((t) => t.isDefault).map((t) => t.id)).toEqual([2]);
-  const render = (id: number) =>
-    db.transaction((tx) =>
-      renderCampaignTemplate(
-        tx,
-        { templateId: id, revision: templates.find((t) => t.id === id)!.revision },
-        { editorUrl: "https://example.invalid/edit-shop/1" },
-      ),
-    );
-  await expect.soft(render(82)).rejects.toMatchObject({ status: 409 });
-  await expect(render(2)).resolves.toMatchObject({ subject: "Editorial subject" });
-});
 it.each(keys)("protects the renamed %s template against deletion", async (key) => {
   const id = keys.indexOf(key) + 1;
   const before = row(id);
@@ -186,23 +168,6 @@ it.each(["", "/import"])("ignores forged keys when creating a copy via POST %s",
   ).toBe(7);
 });
 
-it("continues to honor an explicitly chosen copy by ID", async () => {
-  fixture.exec(
-    "insert into app_settings(key,value) values('notifications.operatorCampaign.templateId','82')",
-  );
-  const { templates } = await campaignTemplates();
-  const choice = templates.find((t) => t.id === 82)!;
-  await expect(
-    db.transaction((tx) =>
-      renderCampaignTemplate(
-        tx,
-        { templateId: choice.id, revision: choice.revision },
-        { editorUrl: "https://example.invalid/edit-shop/1" },
-      ),
-    ),
-  ).resolves.toMatchObject({ subject: "Editorial subject" });
-});
-
 function bindings(id: number) {
   return fixture
     .prepare("select purpose from operator_template_bindings where template_id=? order by purpose")
@@ -222,7 +187,6 @@ it("uses the same reviewed row for both purposes, even after renaming, without t
     for (const choices of [
       await listOperatorApprovalTemplates(),
       (await notificationPreview(1, 1)).templates,
-      (await campaignTemplates()).templates,
     ]) {
       expect.soft(choices.filter((t) => t.isDefault).map((t) => t.id)).toEqual([83]);
     }
@@ -251,7 +215,6 @@ it("never guesses a default when the purpose has no binding", async () => {
   for (const choices of [
     await listOperatorApprovalTemplates(),
     (await notificationPreview(1, 1)).templates,
-    (await campaignTemplates()).templates,
   ]) {
     expect.soft(choices.filter((t) => t.isDefault)).toEqual([]);
   }
@@ -283,26 +246,12 @@ it("keeps all seven purposes operational with false flags and a shared default",
   sharedDefaults();
   fixture.exec("update email_templates set is_system_template=0");
   const sibling = row(84);
-  const campaign = await campaignTemplates();
   for (const choices of [
     await listOperatorApprovalTemplates(),
     (await notificationPreview(1, 1)).templates,
-    campaign.templates,
   ]) {
     expect.soft(choices.filter((t) => t.isDefault).map((t) => t.id)).toEqual([83]);
   }
-  const choice = campaign.templates.find((t) => t.id === 83)!;
-  await expect
-    .soft(
-      db.transaction((tx) =>
-        renderCampaignTemplate(
-          tx,
-          { templateId: 83, revision: choice.revision },
-          { editorUrl: "https://example.invalid/edit-shop/1" },
-        ),
-      ),
-    )
-    .resolves.toMatchObject({ subject: "Editorial subject" });
   const list = (await (await request("GET", "")).json()).data;
   expect
     .soft(
@@ -342,20 +291,4 @@ it("renders an explicitly pinned approval default with the same editor link as a
   const rendered = await renderOperatorApproval("1");
   expect(rendered?.html).toContain("Editorial body");
   expect(rendered?.html).toContain("/edit-shop/42");
-});
-it("uses the bound invitation when the stored value is empty", async () => {
-  fixture.exec(
-    "insert into app_settings(key,value) values('notifications.operatorCampaign.templateId','')",
-  );
-  const { templates } = await campaignTemplates();
-  const choice = templates.find((t) => t.id === 2)!;
-  await expect(
-    db.transaction((tx) =>
-      renderCampaignTemplate(
-        tx,
-        { templateId: 2, revision: choice.revision },
-        { editorUrl: "https://example.invalid/edit-shop/1" },
-      ),
-    ),
-  ).resolves.toMatchObject({ subject: "Editorial subject" });
 });

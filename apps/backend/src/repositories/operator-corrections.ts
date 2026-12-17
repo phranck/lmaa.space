@@ -1,19 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
-
-import { operatorBounces, operatorMail, shops } from "../db/schema.js";
-import { extractRecipientAddress } from "../lib/email-address.js";
-
-export type CorrectedInvitation = {
-  shopId: number;
-  name: string;
-  recipient: string;
-  eventKey: string;
-  mailId: number;
-  lastAttemptId: number | null;
-};
+import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 export function recipientDigest(address: string): string {
   return createHash("sha256").update(address.trim().toLowerCase()).digest("hex");
@@ -37,9 +24,12 @@ const invitationKinds = sql`('approval', 'invitation', 'notification', 'notifica
 
 // Order attempts by reservation ID, not callback arrival. A successful repeat
 // retires every earlier bounce even if the shop later changes address again.
-function correctionEvent(shopId: SQLWrapper, contactEmail: SQLWrapper) {
-  return sql<string | null>`(
-    SELECT bounce.event_key
+export function correctedBouncePredicate(
+  shopId: SQLWrapper,
+  contactEmail: SQLWrapper,
+): SQL<boolean> {
+  return sql<boolean>`EXISTS (
+    SELECT 1
     FROM operator_bounces bounce
     JOIN operator_mail original ON original.id = bounce.mail_id AND original.shop_id = bounce.shop_id
     JOIN operator_profiles profile ON profile.shop_id = bounce.shop_id
@@ -61,50 +51,5 @@ function correctionEvent(shopId: SQLWrapper, contactEmail: SQLWrapper) {
         WHERE unresolved.shop_id = bounce.shop_id AND unresolved.mail_id IS NULL
           AND (unresolved.occurred_at, unresolved.event_key) > (bounce.occurred_at, bounce.event_key)
       )
-    ORDER BY bounce.occurred_at DESC, bounce.event_key DESC LIMIT 1
   )`;
-}
-
-export function correctedBouncePredicate(
-  shopId: SQLWrapper,
-  contactEmail: SQLWrapper,
-): SQL<boolean> {
-  return sql<boolean>`${correctionEvent(shopId, contactEmail)} IS NOT NULL`;
-}
-
-export async function listCorrectedInvitations(
-  db: Pick<PgDatabase<PgQueryResultHKT>, "select">,
-  shopId?: number,
-): Promise<CorrectedInvitation[]> {
-  const rows = await db
-    .select({
-      shopId: shops.id,
-      name: shops.name,
-      contact: shops.contactEmail,
-      originalDigest: operatorMail.recipientDigest,
-      eventKey: operatorBounces.eventKey,
-      mailId: operatorBounces.mailId,
-      lastAttemptId: sql<number | null>`(SELECT max(repeat_mail.id) FROM operator_mail repeat_mail
-      WHERE repeat_mail.shop_id = ${shops.id} AND repeat_mail.kind = 'notification-repeat')`,
-    })
-    .from(shops)
-    .innerJoin(
-      operatorBounces,
-      and(
-        eq(operatorBounces.shopId, shops.id),
-        eq(operatorBounces.eventKey, correctionEvent(shops.id, shops.contactEmail)),
-      ),
-    )
-    .innerJoin(operatorMail, eq(operatorMail.id, operatorBounces.mailId))
-    .where(shopId === undefined ? undefined : eq(shops.id, shopId))
-    .orderBy(shops.id);
-  return rows.flatMap(({ contact, mailId, originalDigest, ...row }) => {
-    const recipient = extractRecipientAddress(contact);
-    return recipient &&
-      mailId !== null &&
-      originalDigest &&
-      recipientDigest(recipient) !== originalDigest
-      ? [{ ...row, recipient, mailId }]
-      : [];
-  });
 }

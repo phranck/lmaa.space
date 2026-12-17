@@ -437,7 +437,7 @@ describe("operator mail", () => {
     ]);
     expect(JSON.stringify(log.mock.calls)).not.toContain(id);
   });
-  it("uses the saved template for publication and keeps the campaign independent", async () => {
+  it("uses the saved template for publication and preserves the separate invitation binding", async () => {
     const { queueInvitation, inviteOperator } = await load();
     approvalSetting = "33";
     respond(acceptance);
@@ -587,7 +587,6 @@ describe("operator mail", () => {
     respond(data);
     expect(await inviteOperator(42)).toBe("unknown");
     await inviteOperator(42);
-    await inviteOperator(42, "invitation", true);
     expect(provider).toHaveBeenCalledTimes(1);
     expect(sent).toBe(false);
     expect(state).toBe("unknown");
@@ -611,27 +610,24 @@ describe("operator mail", () => {
     failWrite = false;
     failBinding = false;
     await inviteOperator(42);
-    await inviteOperator(42, "invitation", true);
     expect(state).toBe("sending");
     expect(provider).toHaveBeenCalledTimes(1);
   });
-  it("retries explicit provider rejection only on request", async () => {
+  it("never automatically retries a rejected publication", async () => {
     const { inviteOperator } = await load();
     respond({ succeeded: 0, failed: 1 });
     expect(await inviteOperator(42)).toBe("failed");
     expect(sent).toBe(false);
     await inviteOperator(42);
-    respond(acceptance);
-    expect(await inviteOperator(42, "invitation", true)).toBe("accepted");
-    expect(provider).toHaveBeenCalledTimes(2);
-    expect(sent).toBe(true);
+    expect(provider).toHaveBeenCalledOnce();
+    expect(state).toBe("failed");
   });
   it("skips invalid recipients, missing configuration and disabled invitations", async () => {
     const { inviteOperator, operatorMessage } = await load("production", "");
     expect(await operatorMessage(shop, "bad", "changed")).toBe("failed");
     expect(await inviteOperator(42)).toBe("failed");
     vi.stubEnv("OPERATOR_EMAIL_ENABLED", "false");
-    expect(await inviteOperator(42, "invitation", true)).toBeUndefined();
+    expect(await inviteOperator(42, "invitation")).toBeUndefined();
     expect(provider).not.toHaveBeenCalled();
     expect(sent).toBe(false);
     expect(outcomes).toEqual([
@@ -692,10 +688,9 @@ describe("staging code transport", () => {
     expect(provider).toHaveBeenCalledTimes(1);
     expect(JSON.parse(provider.mock.calls[0][1].body).html_body).toContain(code.code);
   });
-  it("rejects other shops, recipients, kinds and campaign actions even with production flags", async () => {
+  it("rejects other shops, recipients and unsupported kinds even with production flags", async () => {
     vi.stubEnv("OPERATOR_EMAIL_ENABLED", "true");
-    vi.stubEnv("OPERATOR_CAMPAIGN_ENABLED", "true");
-    const { operatorMessage, inviteOperator, campaign, reconcileInvitation } = await load(
+    const { operatorMessage, inviteOperator, reconcileInvitation } = await load(
       "development",
       "ordinary",
       staging,
@@ -714,7 +709,6 @@ describe("staging code transport", () => {
       );
     }
     expect(await inviteOperator(42)).toBeUndefined();
-    expect(await campaign()).toEqual([]);
     expect(await reconcileInvitation(42, new Date(), true)).toBe(false);
     expect(state).toBe("pending");
     expect(provider).not.toHaveBeenCalled();

@@ -1,10 +1,7 @@
 import type { ShopMutableVisibility } from "@lmaa/shared";
 
-import { db } from "../db/client.js";
-import { categories } from "../db/schema.js";
 import { isEmailRecipient } from "../lib/email-address.js";
 import { failure, success } from "../lib/result.js";
-import { mapShopJsonToShopData } from "../lib/shopjson-mapper.js";
 import {
   type CreateAdminShopData,
   type UpdateAdminShopData,
@@ -76,7 +73,7 @@ export async function createManagedAdminShop(data: CreateAdminShopData) {
 }
 
 // Dashboard saves may submit an unchanged contact with unrelated edits.
-// Only a newly usable address should trigger onboarding outside the campaign.
+// Only a newly usable address should trigger onboarding after an edit.
 // The mail reservation rechecks visibility and recipient under a row lock.
 function inviteAfterContactAdded(
   previous: { contactEmail?: string | null },
@@ -215,48 +212,4 @@ export async function updateManagedAdminShopDeleteReason(id: number, reason: str
   if (!found) return failure("not_found");
 
   return success();
-}
-
-/**
- * Stages raw shop review JSON without touching live fields.
- *
- * @param id - Shop id.
- * @param rawShopJson - Raw shop JSON to stage.
- * @returns Update result.
- */
-export async function stageShopReviewData(id: number, rawShopJson: Record<string, unknown>) {
-  const shop = await updateAdminShop(id, { reviewData: rawShopJson, needsReview: true });
-  if (!shop) return failure("not_found");
-
-  return success({ shop });
-}
-
-/**
- * Applies staged reviewData to live shop fields and clears the staging area.
- *
- * @param id - Shop id.
- * @returns Updated shop or failure reason.
- */
-export async function acceptShopReview(id: number) {
-  const shop = await getAdminShopById(id);
-  if (!shop) return failure("not_found" as const);
-  if (!shop.reviewData) return failure("no_review_data" as const);
-
-  const allCategories = await db
-    .select({ id: categories.id, name: categories.name })
-    .from(categories);
-  const categoryNameToId = new Map(
-    allCategories.map((cat) => [cat.name.trim().toLocaleLowerCase("de-DE"), cat.id] as const),
-  );
-
-  const mapped = mapShopJsonToShopData(shop.reviewData, categoryNameToId);
-  const updated = await updateAdminShop(id, {
-    ...mapped,
-    needsReview: false,
-    reviewData: null,
-  });
-  if (!updated) return failure("not_found" as const);
-
-  if (isEmailRecipient(mapped.contactEmail)) inviteAfterContactAdded(shop, updated);
-  return success({ shop: { ...updated, categories: [] } });
 }

@@ -111,9 +111,6 @@ export interface AdminShopListItem extends ShopSummary, AdminShopDelivery {
   logoBackgroundColor: string | null;
   headquarters?: ShopHeadquarters | null;
 
-  needsReview: boolean;
-  reviewData?: Record<string, unknown> | null;
-
   reminder?: {
     remindAt: string;
     note: string | null;
@@ -152,9 +149,6 @@ export interface Shop {
   headquarters?: ShopHeadquarters | null;
   likeCount: number;
   likeToken?: string;
-
-  needsReview: boolean;
-  reviewData?: Record<string, unknown> | null;
 }
 
 /**

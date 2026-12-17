@@ -41,8 +41,6 @@ export const BADGE_TONES = {
   rejected: "bg-[var(--ds-badge-rejected-bg)] text-[var(--ds-badge-rejected-text)]",
   /** Worth knowing, and neither good nor bad. */
   info: "bg-[var(--ds-badge-info-bg)] text-[var(--ds-badge-info-text)]",
-  /** Wants a person to look at it. */
-  review: "bg-[var(--ds-badge-review-bg)] text-[var(--ds-badge-review-text)]",
   /**
    * Deliberately no answer either way.
    *

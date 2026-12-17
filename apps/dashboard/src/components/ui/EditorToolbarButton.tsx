@@ -5,7 +5,7 @@ import type { DashboardButtonVariant } from "./DashboardButton.tsx";
 
 type EditorToolbarButtonVariant = Extract<
   DashboardButtonVariant,
-  "primary" | "success" | "warning" | "danger" | "neutral" | "review"
+  "primary" | "success" | "warning" | "danger" | "neutral"
 >;
 
 interface EditorToolbarButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

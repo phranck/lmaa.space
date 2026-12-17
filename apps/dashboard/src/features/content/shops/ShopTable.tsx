@@ -5,7 +5,6 @@ import {
   HeartIcon,
   InfoIcon,
   PauseCircleIcon,
-  SealWarningIcon,
   TrashIcon,
   XCircleIcon,
 } from "@phosphor-icons/react";
@@ -128,15 +127,6 @@ export function ShopTable({ shops, showBounces, onEdit, sort, onSortChange }: Sh
               >
                 {shop.name}
               </p>
-              {shop.needsReview && (
-                <Badge
-                  colorClass={BADGE_TONES.review}
-                  className="shrink-0"
-                  icon={<SealWarningIcon weight="duotone" className="size-3.5" />}
-                >
-                  {shopsMessages.table.needsReview}
-                </Badge>
-              )}
               {shop.reminder && (
                 <span
                   title={formatReminderTitle(shop.reminder, locale)}

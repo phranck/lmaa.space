@@ -9,14 +9,8 @@ import { useAdminCategories } from "@/features/content/hooks/useAdminCategories.
 import { useEditSubmission } from "@/features/overview/hooks/useSubmissions.ts";
 import { usePersistedTextareaHeight } from "@/lib/hooks/usePersistedTextareaHeight.ts";
 
-import type {
-  RejectState,
-  ShopCheckJsonPayload,
-  ShopEditorModeProps,
-  ShopImageState,
-} from "../shop-editor-types.ts";
+import type { RejectState, ShopEditorModeProps, ShopImageState } from "../shop-editor-types.ts";
 import {
-  applyShopCheckJsonToForm,
   formReducer,
   getEmptyRejectState,
   getInitialFormValue,
@@ -103,18 +97,8 @@ export function useShopEditorController({
     if (formInitializedRef.current) return;
     formInitializedRef.current = true;
     draftVersion.current = shopData.updatedAt;
-    const baseForm = getInitialFormValue(initialData, shopData);
-    if (shopData.reviewData && shopData.needsReview) {
-      const withReview = applyShopCheckJsonToForm(
-        baseForm,
-        shopData.reviewData as ShopCheckJsonPayload,
-        categories,
-      );
-      setForm(withReview ?? baseForm);
-    } else {
-      setForm(baseForm);
-    }
-  }, [hasImmediateFormData, initialData, isNew, isSubmissionMode, shopData, categories]);
+    setForm(getInitialFormValue(initialData, shopData));
+  }, [hasImmediateFormData, initialData, isNew, isSubmissionMode, shopData]);
 
   useEffect(() => {
     if (initialShop === undefined) return;
@@ -174,10 +158,7 @@ export function useShopEditorController({
     return previewImage?.trim() || null;
   }
 
-  async function handleSave(options?: {
-    onSuccess?: (saved: unknown) => void | Promise<void>;
-    needsReview?: boolean;
-  }) {
+  async function handleSave(options?: { onSuccess?: (saved: unknown) => void | Promise<void> }) {
     setSaveErrorMessage(null);
     if (formErrors.socialMedia) {
       setSaveErrorMessage(formErrors.socialMedia);
@@ -201,7 +182,6 @@ export function useShopEditorController({
       const saved = await shopMutation.mutateAsync({
         formData: form,
         expectedUpdatedAt: draftVersion.current,
-        needsReview: options?.needsReview,
       });
       draftVersion.current = saved.updatedAt;
       const nextOgImage = ogImageInput.trim() || null;
@@ -224,7 +204,6 @@ export function useShopEditorController({
 
   async function handleSaveSafely(options?: {
     onSuccess?: (saved: unknown) => void | Promise<void>;
-    needsReview?: boolean;
   }) {
     try {
       const saveOptions = options ? { ...options } : undefined;

@@ -26,10 +26,7 @@ export function ShopEditorFormContent({
   controller: ShopEditorController;
   importedJson?: string | null;
 }) {
-  const activeReviewData = controller.activeShop?.reviewData;
-  const [shopCheckJson, setShopCheckJson] = useState(() =>
-    activeReviewData ? JSON.stringify(activeReviewData, null, 2) : "",
-  );
+  const [shopCheckJson, setShopCheckJson] = useState("");
   const [jsonImportError, setJsonImportError] = useState<string | null>(null);
   useEffect(() => {
     if (importedJson !== undefined && importedJson !== null) setShopCheckJson(importedJson);

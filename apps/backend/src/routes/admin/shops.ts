@@ -8,7 +8,6 @@ import {
   shopBodySchema,
   shopDeleteBodySchema,
   adminShopUpdateSchema,
-  shopcheckImportSchema,
   visibilityFilterSchema,
   visibilityUpdateSchema,
 } from "@lmaa/contracts";
@@ -24,14 +23,12 @@ import {
   listAdminShops,
 } from "../../repositories/admin-shops.js";
 import {
-  acceptShopReview,
   changeManagedAdminShopVisibility,
   createManagedAdminShop,
   deleteManagedAdminShop,
   previewAdminShopImage,
   refetchAdminShopImage,
   setManagedAdminShopOgImage,
-  stageShopReviewData,
   updateManagedAdminShop,
   updateManagedAdminShopDeleteReason,
 } from "../../services/admin-shops.js";
@@ -235,47 +232,3 @@ shopsRoutes.post(
     return ok(c, result);
   },
 );
-
-// POST /admin/shops/import — stage review JSON (flat array of shopJson) for review
-shopsRoutes.post(
-  "/shops/import",
-  requireAdmin,
-  validate("json", shopcheckImportSchema),
-  async (c) => {
-    const entries = c.req.valid("json");
-
-    const results = await Promise.all(
-      entries.map(async (item) => {
-        const { shopId, ...shopJson } = item;
-
-        try {
-          const result = await stageShopReviewData(shopId, shopJson as Record<string, unknown>);
-          return result.ok
-            ? ({ imported: 1, skipped: 0, error: null } as const)
-            : ({ imported: 0, skipped: 1, error: null } as const);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          return { imported: 0, skipped: 0, error: `Shop ${shopId}: ${message}` } as const;
-        }
-      }),
-    );
-
-    const imported = results.reduce((sum, result) => sum + result.imported, 0);
-    const skipped = results.reduce((sum, result) => sum + result.skipped, 0);
-    const errors = results.flatMap((result) => (result.error ? [result.error] : []));
-
-    return ok(c, { imported, skipped, errors });
-  },
-);
-
-// POST /admin/shops/:id/accept-review — apply staged reviewData to live fields
-shopsRoutes.post("/shops/:id/accept-review", requireAdmin, async (c) => {
-  const id = parseId(c.req.param("id"));
-  if (!id) return fail(c, 400, "Invalid id");
-  const result = await acceptShopReview(id);
-  if (!result.ok) {
-    if (result.reason === "no_review_data") return fail(c, 400, "No pending review data");
-    return fail(c, 404, "Shop not found");
-  }
-  return ok(c, result.shop);
-});

@@ -10,7 +10,9 @@ import {
   listOperatorApprovalTemplates,
   renderOperatorApproval,
 } from "../../services/operator-approval-template.js";
-import { campaignTemplateKey } from "../../services/operator-campaign-key.js";
+
+// Preserve the retired setting for existing installations.
+const historicalTemplateKey = "notifications.operatorCampaign.templateId";
 
 const bulkGetSchema = z.object({
   keys: z.array(z.string().min(1)),
@@ -46,11 +48,11 @@ settingsRoutes.get("/settings/operator-approval-templates", async (c) => {
 settingsRoutes.put("/settings", async (c) => {
   const body = putSettingSchema.safeParse(await c.req.json());
   if (!body.success) return fail(c, 400, "Invalid request body");
-  if (body.data.key === campaignTemplateKey)
+  if (body.data.key === historicalTemplateKey)
     return fail(
       c,
       403,
-      "Use the campaign dialog to select a template",
+      "This historical template setting is read-only",
       "CAMPAIGN_SETTING_PROTECTED",
     );
   if (body.data.key === SETTINGS_KEYS.OPERATOR_APPROVAL_TEMPLATE_ID && body.data.value) {
@@ -71,11 +73,11 @@ settingsRoutes.put("/settings", async (c) => {
 settingsRoutes.delete("/settings", async (c) => {
   const body = deleteSettingSchema.safeParse(await c.req.json());
   if (!body.success) return fail(c, 400, "Invalid request body");
-  if (body.data.key === campaignTemplateKey)
+  if (body.data.key === historicalTemplateKey)
     return fail(
       c,
       403,
-      "Use the campaign dialog to select a template",
+      "This historical template setting is read-only",
       "CAMPAIGN_SETTING_PROTECTED",
     );
   await deleteSetting(body.data.key);

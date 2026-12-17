@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 
 import type {
   AdminShopListItem,
@@ -57,8 +57,6 @@ export interface UpdateAdminShopData {
   headquarters?: HeadquartersInput | null;
   socialMedia?: SocialMediaLinks;
   paymentMethods?: PaymentMethodKey[];
-  needsReview?: boolean;
-  reviewData?: Record<string, unknown> | null;
 }
 
 // Join at most one event per shop before category aggregation. Choose the latest
@@ -127,8 +125,6 @@ export async function listAdminShops(
            s.rejection_token as "rejectionToken",
            s.rejection_admin_note as "rejectionAdminNote",
            s.rejection_long_text as "rejectionLongText",
-           s.needs_review as "needsReview",
-           s.review_data as "reviewData",
            CASE WHEN sr.id IS NOT NULL THEN json_build_object(
              'remindAt', sr.remind_at,
              'note', sr.note,
@@ -181,8 +177,6 @@ export async function getAdminShopById(
            s.rejection_token as "rejectionToken",
            s.rejection_admin_note as "rejectionAdminNote",
            s.rejection_long_text as "rejectionLongText",
-           s.needs_review as "needsReview",
-           s.review_data as "reviewData",
            s.social_media as "socialMedia",
            s.payment_methods as "paymentMethods",
            s.created_at as "createdAt", to_char(s.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "updatedAt",
@@ -209,15 +203,21 @@ export async function getAdminShopById(
     : null;
 }
 
+// Keep historical import data in storage only, including on write responses.
+const {
+  needsReview: _needsReview,
+  reviewData: _reviewData,
+  ...adminShopColumns
+} = getTableColumns(shops);
+type SavedAdminShop = Omit<DbShop, "needsReview" | "reviewData"> & { slug: string };
+
 /**
  * Creates a shop and all category links in a single transaction.
  *
  * @param data - Validated shop payload.
- * @returns Inserted raw DB shop row.
+ * @returns Inserted shop with its canonical slug.
  */
-export async function createAdminShop(
-  data: CreateAdminShopData,
-): Promise<DbShop & { slug: string }> {
+export async function createAdminShop(data: CreateAdminShopData): Promise<SavedAdminShop> {
   return db.transaction(async (tx) => {
     const { categoryIds, contactEmail, headquarters, ...shopData } = data;
     const [shop] = await tx
@@ -226,7 +226,7 @@ export async function createAdminShop(
         ...shopData,
         contactEmail: contactEmail || null,
       })
-      .returning();
+      .returning(adminShopColumns);
 
     const slug = await assignCanonicalShopSlug(tx, shop.id, shop.name);
 
@@ -255,15 +255,13 @@ export async function createAdminShop(
 export async function updateAdminShop(
   id: number,
   data: UpdateAdminShopData,
-): Promise<(DbShop & { slug: string }) | null> {
+): Promise<SavedAdminShop | null> {
   return db.transaction(async (tx) => {
     const {
       categoryIds,
       expectedUpdatedAt,
       contactEmail,
       headquarters,
-      needsReview,
-      reviewData,
       shopCheckNotes,
       ...shopData
     } = data;
@@ -290,12 +288,10 @@ export async function updateAdminShop(
         ...shopData,
         ...(contactEmail !== undefined ? { contactEmail: contactEmail || null } : {}),
         ...(shopCheckNotes !== undefined ? { shopCheckNotes } : {}),
-        ...(needsReview !== undefined ? { needsReview } : {}),
-        ...(reviewData !== undefined ? { reviewData } : {}),
         updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
       })
       .where(eq(shops.id, id))
-      .returning();
+      .returning(adminShopColumns);
 
     let slug: string | null = null;
     if (shop) {
