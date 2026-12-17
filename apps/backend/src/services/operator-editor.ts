@@ -36,7 +36,8 @@ import { logger } from "../lib/logger.js";
 import { loadShopHeadquartersMap, upsertShopHeadquarters } from "../repositories/headquarters.js";
 import { deletedShopReason } from "../repositories/shop-history.js";
 import { findMatchingDomainAlertRule } from "./domain-alert-rules.js";
-import { authorized, digest, stageContact, type Tx } from "./operator-access.js";
+import { authorizeEditor, editorialDenied, type EditorSession } from "./editorial-access.js";
+import { digest, stageContact, type Tx } from "./operator-access.js";
 import { compactLogo } from "./operator-logo.js";
 import { operatorMessage } from "./operator-mail.js";
 
@@ -166,14 +167,14 @@ export async function takeEditorQuota(key: string, max: number, minutes: number,
     throw new HttpError(429, "Bitte versuche es später erneut.", "OPERATOR_RATE_LIMIT");
 }
 
-function reserveEditorQuota(id: number, session: string, action: "save" | "geo" | "logo") {
+function reserveEditorQuota(id: number, session: EditorSession, action: "save" | "geo" | "logo") {
   return db.transaction(async (tx) => {
-    await authorized(tx, id, session);
+    await authorizeEditor(tx, id, session);
     await takeEditorQuota(action + ":shop:" + id, action === "save" ? 30 : 10, 1, tx);
   });
 }
 
-export async function processEditorLogo(id: number, source: string | null, session: string) {
+export async function processEditorLogo(id: number, source: string | null, session: EditorSession) {
   if (source !== null) await reserveEditorQuota(id, session, "logo");
   return compactLogo(source);
 }
@@ -225,8 +226,8 @@ export async function snapshot(tx: Tx, shop: Shop) {
     revision: digest(JSON.stringify([shop.updatedAt, data])),
   };
 }
-export function readOperatorEditor(id: number, session: string) {
-  return db.transaction(async (tx) => snapshot(tx, await authorized(tx, id, session)));
+export function readOperatorEditor(id: number, session: EditorSession) {
+  return db.transaction(async (tx) => snapshot(tx, await authorizeEditor(tx, id, session)));
 }
 export function checkRevision(expected: string, actual: string) {
   if (expected !== actual)
@@ -284,7 +285,7 @@ const imageHash = (logo: string | null) => logo && createHash("sha256").update(l
 
 export async function saveOperatorEditor(
   id: number,
-  session: string,
+  session: EditorSession,
   body: unknown,
   requestId?: string,
 ) {
@@ -323,6 +324,7 @@ export async function saveOperatorEditor(
   }
   const { revision, contactEmail, logo, headquarters, categoryIds, brandsOrProducts, ...fields } =
     parsed.data;
+  if (typeof session !== "string" && contactEmail !== undefined) throw editorialDenied();
   checkRevision(revision, current.revision);
   // An existing country outside the list may remain when the street changes.
   if (
@@ -356,7 +358,7 @@ export async function saveOperatorEditor(
     contactEmail?.toLowerCase() !== current.contactEmail?.toLowerCase() ? contactEmail : undefined;
 
   const { data, token } = await db.transaction(async (tx) => {
-    const shop = await authorized(tx, id, session);
+    const shop = await authorizeEditor(tx, id, session);
     const before = await snapshot(tx, shop);
     checkRevision(revision, before.revision);
     const changes: OperatorDiff = {};
@@ -417,7 +419,12 @@ export async function saveOperatorEditor(
       .set({ ...update, updatedAt: new Date(Math.max(Date.now(), shop.updatedAt.getTime() + 1)) })
       .where(eq(shops.id, id))
       .returning();
-    if (changed) await tx.insert(operatorHistory).values({ shopId: id, changes });
+    if (changed)
+      await tx.insert(operatorHistory).values({
+        shopId: id,
+        changes,
+        ...(typeof session !== "string" ? { actor: "editorial" as const } : {}),
+      });
     return { data: await snapshot(tx, saved), token };
   });
   if (token && nextEmail) {

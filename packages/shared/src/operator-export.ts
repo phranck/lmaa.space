@@ -9,7 +9,7 @@ export interface ExportChange {
 export interface ExportEvent {
   at: string;
   type: "edit" | "mail" | "bounce";
-  role: "operator" | "system" | null;
+  role: "operator" | "editorial" | "system" | null;
   changes: ExportChange[];
   kind?: string;
   outcome?: string;
@@ -40,7 +40,7 @@ export interface ExportSnapshot {
     visibility: "public";
     visibilityChangedAt: string | null;
     region: string[];
-    contactEmail: string;
+    contactEmail: string | null;
     brandsOrProducts: string[];
     headquarters: Omit<ShopHeadquarters, "addressSource" | "geoSource"> | null;
     logo: string | null;

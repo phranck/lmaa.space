@@ -9,7 +9,7 @@ import {
 import { descriptionTokens } from "@/lib/shop-description";
 
 type Address = Pick<ShopHeadquarters, "street" | "postalCode" | "city" | "state" | "countryCode">;
-export type Snapshot = Pick<
+export type EditorSnapshot = Pick<
   Shop,
   | "id"
   | "slug"
@@ -23,15 +23,17 @@ export type Snapshot = Pick<
   | "ogImage"
 > & {
   revision: string;
-  contactEmail: string;
+  contactEmail: string | null;
   contactPending: boolean;
   categoryIds: number[];
   headquarters: Address | null;
   brandsOrProducts: string[];
   logo: string | null;
 };
+// Verified operator sessions always have a contact address.
+export type Snapshot = EditorSnapshot & { contactEmail: string };
 type Failure = { code: string; message: string; errorId: string };
-export type Saved = Snapshot & { contactError?: Failure };
+export type Saved = EditorSnapshot & { contactError?: Failure };
 export class OperatorError extends Error {
   constructor(
     readonly status: number,
@@ -45,6 +47,7 @@ export async function operator<T>(
   id: number,
   action:
     | ""
+    | "editorial"
     | "request"
     | "verify"
     | "confirm"
@@ -54,16 +57,20 @@ export async function operator<T>(
     | "delete-request"
     | "delete" = "",
   body?: object,
+  editorialToken?: string,
 ): Promise<T> {
   const post = action !== "" || body !== undefined;
   const res = await fetch("/api/v1/operator/" + id + (action ? "/" + action : ""), {
-    credentials: "same-origin",
+    credentials: action === "editorial" || editorialToken !== undefined ? "omit" : "same-origin",
+    headers: {
+      ...(post ? { "Content-Type": "application/json" } : {}),
+      ...(editorialToken !== undefined ? { Authorization: "Bearer " + editorialToken } : {}),
+    },
     cache: "no-store",
     redirect: "error",
     ...(post
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body ?? {}),
         }
       : {}),
@@ -74,8 +81,8 @@ export async function operator<T>(
   return result.data;
 }
 
-export async function downloadShopData(id: number) {
-  const snapshot = await operator<ExportSnapshot>(id, "export");
+export async function downloadShopData(id: number, editorialToken?: string) {
+  const snapshot = await operator<ExportSnapshot>(id, "export", undefined, editorialToken);
   if (snapshot.shop.id !== id) throw new Error("Unexpected shop in export");
   const { createShopArchive } = await import("./archive");
   const archive = await createShopArchive(snapshot);
@@ -95,12 +102,12 @@ export async function downloadShopData(id: number) {
 
 // Keep editable values separate from server metadata. A stale revision can be
 // refreshed without overwriting fields the operator never touched.
-export function draftOf(shop: Snapshot) {
+export function draftOf(shop: EditorSnapshot) {
   const h = shop.headquarters;
   return {
     name: shop.name,
     url: shop.url,
-    contactEmail: shop.contactEmail,
+    contactEmail: shop.contactEmail ?? "",
     categoryIds: shop.categoryIds,
     headquarters: {
       street: h?.street ?? "",
@@ -119,7 +126,7 @@ export function draftOf(shop: Snapshot) {
   };
 }
 export type Draft = ReturnType<typeof draftOf>;
-export function changes(base: Snapshot, draft: Draft) {
+export function changes(base: EditorSnapshot, draft: Draft) {
   const original = draftOf(base);
   return Object.fromEntries(
     (Object.keys(original) as (keyof Draft)[])
@@ -128,10 +135,11 @@ export function changes(base: Snapshot, draft: Draft) {
   ) as Partial<Draft>;
 }
 
-export function payload(base: Snapshot, draft: Draft) {
+export function payload(base: EditorSnapshot, draft: Draft, editorial = false) {
   const patch = changes(base, draft);
+  if (editorial) delete patch.contactEmail;
   if (!Object.keys(patch).length) throw new Error("Es gibt keine Änderungen.");
-  if (!draft.name.trim() || !draft.contactEmail.trim())
+  if (!draft.name.trim() || (!editorial && !draft.contactEmail.trim()))
     throw new Error("Bitte gib Shopname und Kontaktadresse an.");
   if (patch.description !== undefined && !descriptionTokens(patch.description))
     throw new Error(SHOP_DESCRIPTION_ERROR);

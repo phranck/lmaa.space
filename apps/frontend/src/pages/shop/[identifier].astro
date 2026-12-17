@@ -75,7 +75,7 @@ if (redirectPath) {
 
 const shopPath = shopDetailPath(shop.slug);
 const caption = shopDate(shop);
-const DateIcon = shop.operatorUpdatedAt ? PencilSimpleIcon : CalendarBlankIcon;
+const DateIcon = shop.lastEdit ? PencilSimpleIcon : CalendarBlankIcon;
 const domain = shopDomain(shop.url);
 const visitUrl = shopRefUrl(shop.url);
 // Preserve the existing safe editorial renderer for richer legacy Markdown.

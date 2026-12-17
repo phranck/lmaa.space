@@ -133,6 +133,7 @@ function Choices<T extends string>({
 }
 
 interface Props {
+  editorial: boolean;
   value: Draft;
   revision: string;
   categories: CategoryOption[];
@@ -143,6 +144,7 @@ interface Props {
   upload: (file: File) => void;
 }
 export function ShopFields({
+  editorial,
   value,
   revision,
   categories,
@@ -189,10 +191,11 @@ export function ShopFields({
           <Field
             label="Kontakt-E-Mail"
             type="email"
+            disabled={editorial}
             required
             maxLength={200}
             value={value.contactEmail}
-            onChange={(e) => update({ contactEmail: e.target.value })}
+            onChange={editorial ? undefined : (e) => update({ contactEmail: e.target.value })}
           />
         </div>
         <div>

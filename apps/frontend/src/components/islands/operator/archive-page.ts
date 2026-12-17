@@ -129,7 +129,9 @@ function eventCard(event: ExportEvent) {
     mail: "E-Mail-Versand",
     bounce: "E-Mail nicht zugestellt",
   }[event.type];
-  const role = event.role === "operator" ? "Betreiber" : event.role === "system" ? "System" : null;
+  const role = event.role
+    ? { operator: "Betreiber", editorial: "Redaktion", system: "System" }[event.role]
+    : null;
   const context =
     event.type === "edit"
       ? event.changes.map((change) => label(change.field)).join(", ")

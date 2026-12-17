@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { db } from "../db/client.js";
 import {
+  editorialAccess,
   operatorProfiles,
   operatorHistory,
   operatorAccess,
@@ -56,7 +57,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(compactLogo).mockImplementation(async (source) => (source ? "compact" : null));
   fixture = new DatabaseSync(":memory:");
-  for (const table of [operatorProfiles, operatorHistory, operatorAccess, shops, shopSlugs]) {
+  for (const table of [
+    editorialAccess,
+    operatorProfiles,
+    operatorHistory,
+    operatorAccess,
+    shops,
+    shopSlugs,
+  ]) {
     const cols = Object.values(getTableColumns(table)).map((c) => '"' + c.name + '"');
     fixture.exec("create table " + getTableName(table) + " (" + cols.join(",") + ")");
   }
@@ -110,13 +118,35 @@ it("scopes and sorts saves while suppressing credentials and raw logos", async (
   add.run(
     2,
     1,
-    JSON.stringify({ token: { after: "private" }, logo: { before: null, after: "image" } }),
+    JSON.stringify({
+      pickup: { after: "yes" },
+      logoBackgroundColor: { after: "#ffffff" },
+      token: { after: "private" },
+      logo: { before: null, after: "image" },
+    }),
   );
   add.run(3, 2, JSON.stringify({ name: { after: "foreign" } }));
+  fixture.exec(
+    "update operator_history set actor=case when id=2 then 'editorial' else 'operator' end",
+  );
   expect(await (await call("history")).json()).toEqual({
     data: [
-      { id: 2, createdAt: expect.any(String), changes: { logo: { before: false, after: true } } },
-      { id: 1, createdAt: expect.any(String), changes: { name: { before: "old", after: "new" } } },
+      {
+        id: 2,
+        actor: "editorial",
+        createdAt: expect.any(String),
+        changes: {
+          pickup: { after: "yes" },
+          logoBackgroundColor: { after: "#ffffff" },
+          logo: { before: false, after: true },
+        },
+      },
+      {
+        id: 1,
+        actor: "operator",
+        createdAt: expect.any(String),
+        changes: { name: { before: "old", after: "new" } },
+      },
     ],
   });
 });
@@ -127,10 +157,14 @@ async function freshLogin() {
   return login(1, "challenge", code);
 }
 it("revokes all kinds only for this shop before notification, preserves fresh sign-in", async () => {
+  fixture.exec(
+    "insert into editorial_access(shop_id,kind) values(1,'session'),(1,'ticket'),(2,'session')",
+  );
   const old = await freshLogin();
   await requestCode(1, "pending");
   vi.mocked(operatorMessage).mockImplementationOnce(async () => {
     expect(fixture.prepare("select shop_id from operator_access").all()).toEqual([{ shop_id: 2 }]);
+    expect(fixture.prepare("select shop_id from editorial_access").all()).toEqual([{ shop_id: 2 }]);
     return "failed";
   });
   const res = await call("revoke", "admin", "POST");
@@ -146,7 +180,7 @@ it("revokes all kinds only for this shop before notification, preserves fresh si
   const token = await freshLogin();
   await expect(db.transaction((tx) => authorized(tx, 1, token))).resolves.toMatchObject({ id: 1 });
 });
-it("previews, stores and removes a logo independently of OG and history", async () => {
+it("records only actual editorial logo changes without exposing image data", async () => {
   const profile = async () => (await call("profile")).json();
   expect(
     await (await call("logo/preview", "admin", "POST", { source: "https://image.test" })).json(),
@@ -158,7 +192,10 @@ it("previews, stores and removes a logo independently of OG and history", async 
       data: { logo: source ? "compact" : null, originalImage: "original" },
     });
   }
-  expect(await (await call("history")).json()).toEqual({ data: [] });
+  const rows = fixture.prepare("select actor,changes from operator_history").all();
+  expect(rows).toHaveLength(2);
+  expect(rows.every((row) => row.actor === "editorial")).toBe(true);
+  expect(JSON.stringify(rows)).not.toContain("compact");
 });
 
 it("keeps a dashboard draft valid across logo writes and rejects stale form edits", async () => {

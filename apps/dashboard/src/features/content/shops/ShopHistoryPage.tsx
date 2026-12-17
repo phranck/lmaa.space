@@ -23,11 +23,24 @@ import styles from "./ShopHistoryPage.module.css";
 import { ShopsFooterSearch } from "./ShopsFooterSearch.tsx";
 
 const compactLabels = {
-  de: { edit: "Geändert", editorial: "Gelöscht", self: "Selbstlöschung" },
-  en: { edit: "Edited", editorial: "Deleted", self: "Self-deletion" },
+  de: {
+    edit: "Geändert",
+    "editorial-edit": "Redaktion",
+    editorial: "Gelöscht",
+    self: "Selbstlöschung",
+  },
+  en: {
+    edit: "Edited",
+    "editorial-edit": "Editorial",
+    editorial: "Deleted",
+    self: "Self-deletion",
+  },
 };
 const limit = 50;
-const types = ["all", "edit", "editorial", "self"] as const;
+const types = ["all", "edit", "editorial-edit", "editorial", "self"] as const;
+function isEdit(type: ShopHistoryItem["type"]) {
+  return type === "edit" || type === "editorial-edit";
+}
 function EventTime({ value }: { value: string | null }) {
   const { locale } = useI18n();
   return value ? <time dateTime={value}>{formatDateTime(value, locale)}</time> : <>–</>;
@@ -141,9 +154,7 @@ export function ShopHistoryPage() {
                     <span className="truncate font-medium">{item.shopName}</span>
                     <span className={styles.address}>{item.url}</span>
                     <span>
-                      <Badge
-                        colorClass={item.type === "edit" ? BADGE_TONES.info : BADGE_TONES.danger}
-                      >
+                      <Badge colorClass={isEdit(item.type) ? BADGE_TONES.info : BADGE_TONES.danger}>
                         <span className={styles.full}>{labels[item.type]}</span>
                         <span className={styles.short}>{compactLabels[locale][item.type]}</span>
                       </Badge>
@@ -160,7 +171,7 @@ export function ShopHistoryPage() {
                       <span>{labels[item.type]}</span>
                       <EventTime value={item.createdAt} />
                     </p>
-                    {item.type === "edit" ? (
+                    {isEdit(item.type) ? (
                       <OperatorChanges categories={categories} changes={item.changes} />
                     ) : (
                       <DeletionDetails item={item} />

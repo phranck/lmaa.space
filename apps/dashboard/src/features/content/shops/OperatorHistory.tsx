@@ -11,10 +11,12 @@ import { OverlayCard } from "@/components/ui/OverlayCard.tsx";
 import { useI18n } from "@/context/I18nContext.tsx";
 import { api } from "@/lib/api.ts";
 
+import { historyLabels } from "./history-labels.ts";
 import { operatorPath } from "./hooks/useShopOperator.ts";
 
 type Save = {
   id: number;
+  actor: "operator" | "editorial";
   createdAt: string;
   changes: Record<string, { before: unknown; after: unknown }>;
 };
@@ -27,6 +29,8 @@ const labels: Record<string, string> = {
   categoryIds: "Kategorien",
   headquarters: "Firmensitz",
   region: "Liefergebiete",
+  pickup: "Abholung",
+  logoBackgroundColor: "Logo-Hintergrundfarbe",
   shipping: "Versandhinweis",
   paymentMethods: "Zahlungsarten",
   socialMedia: "Soziale Medien",
@@ -133,7 +137,8 @@ export function OperatorHistory({ id, categories }: Props) {
     setTrigger(null);
     trigger?.focus();
   }
-  const title = "Änderungen durch Shopbetreiber";
+  const messages = historyLabels[locale];
+  const title = messages.title;
   return (
     <>
       <DashboardButton
@@ -160,11 +165,12 @@ export function OperatorHistory({ id, categories }: Props) {
               ) : history.isError ? (
                 <p role="alert">Historie konnte nicht geladen werden.</p>
               ) : !history.data?.length ? (
-                <p>Noch keine Änderungen durch Shopbetreiber.</p>
+                <p>Noch keine Änderungen.</p>
               ) : (
                 history.data.map((save) => (
                   <section key={save.id}>
                     <h3 className="font-semibold">
+                      {save.actor === "editorial" ? messages["editorial-edit"] : messages.edit} ·{" "}
                       <time dateTime={save.createdAt}>
                         {formatDateTime(save.createdAt, locale)}
                       </time>

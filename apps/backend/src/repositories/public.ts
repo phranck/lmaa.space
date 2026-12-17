@@ -1,6 +1,6 @@
 import { and, asc, count, eq, isNull, or, sql } from "drizzle-orm";
 
-import type { Shop, ShopCategory } from "@lmaa/shared";
+import type { PublicShopDetail, Shop, ShopCategory } from "@lmaa/shared";
 
 import { db } from "../db/client.js";
 import {
@@ -665,7 +665,7 @@ export async function getFullPublicShopById(id: number) {
       pickup: string;
       createdAt: string;
       updatedAt: string;
-      operatorUpdatedAt: string | null;
+      lastEdit: PublicShopDetail["lastEdit"];
       likeCount: number;
     }
   >(sql`
@@ -679,7 +679,9 @@ export async function getFullPublicShopById(id: number) {
            s.like_count as "likeCount",
            s.created_at as "createdAt",
            s.updated_at as "updatedAt",
-           (SELECT MAX(created_at) FROM operator_history WHERE shop_id = s.id) AS "operatorUpdatedAt",
+           (SELECT json_build_object('actor', actor, 'at', created_at)
+            FROM operator_history WHERE shop_id = s.id
+            ORDER BY created_at DESC, id DESC LIMIT 1) AS "lastEdit",
            COALESCE(
              json_agg(json_build_object('id', c.id, 'slug', c.slug, 'name', c.name))
              FILTER (WHERE c.id IS NOT NULL),

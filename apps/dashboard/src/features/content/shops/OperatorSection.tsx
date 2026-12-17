@@ -22,6 +22,35 @@ type Props = {
 };
 export function OperatorSection({ id, name, latestBounce }: Props) {
   const [confirm, setConfirm] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [launchError, setLaunchError] = useState("");
+  async function openEditor() {
+    // Reserve the tab during the click, then sever its opener before any navigation.
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      setLaunchError("Bitte erlaube das Öffnen eines neuen Tabs für das Dashboard.");
+      return;
+    }
+    setOpening(true);
+    setLaunchError("");
+    try {
+      tab.opener = null;
+      const { ticket } = await api.post<{ ticket: string }>(
+        operatorPath(id) + "/editor-ticket",
+        {},
+      );
+      if (typeof ticket !== "string" || !/^[a-f0-9]{64}$/.test(ticket))
+        throw new Error("Invalid ticket");
+      tab.location.replace(FRONTEND_URL + "/edit-shop/" + id + "#editorial=" + ticket);
+    } catch {
+      tab.close();
+      setLaunchError(
+        "Der Betreiber-Editor konnte nicht geöffnet werden. Bitte versuche es erneut.",
+      );
+    } finally {
+      setOpening(false);
+    }
+  }
   const revoke = useMutation({
     mutationFn: () =>
       api.post<{ mail: "preview" | "accepted" | "failed" | "unknown" }>(
@@ -37,11 +66,7 @@ export function OperatorSection({ id, name, latestBounce }: Props) {
       <DashboardSection.Body className="space-y-3 text-sm">
         <OperatorBounce bounce={latestBounce} details />
         <div className="flex flex-wrap gap-2">
-          <DashboardButton
-            onClick={() =>
-              window.open(FRONTEND_URL + "/edit-shop/" + id, "_blank", "noopener,noreferrer")
-            }
-          >
+          <DashboardButton disabled={opening} onClick={() => void openEditor()}>
             Betreiber-Editor öffnen
           </DashboardButton>
           <OperatorNotification key={id} id={id} />
@@ -53,6 +78,7 @@ export function OperatorSection({ id, name, latestBounce }: Props) {
             Zugänge widerrufen
           </DashboardButton>
         </div>
+        {launchError && <p role="alert">{launchError}</p>}
         {revoke.isError && <p role="alert">Widerruf konnte nicht bestätigt werden.</p>}
         {revoke.data && (
           <p role="status">

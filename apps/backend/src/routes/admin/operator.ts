@@ -2,21 +2,24 @@ import { timingSafeEqual } from "node:crypto";
 
 import { desc, eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
+import { getCookie } from "hono/cookie";
 import { z } from "zod";
 
 import { env } from "../../config/env.js";
 import { db } from "../../db/client.js";
 import {
+  editorialAccess,
   operatorAccess,
   operatorHistory,
   operatorProfiles,
   shops,
-  type OperatorDiff,
 } from "../../db/schema.js";
 import { CACHE_NONE } from "../../lib/cache-control.js";
 import { HttpError, ok } from "../../lib/http.js";
 import { logger } from "../../lib/logger.js";
 import { requireAdmin, type AuthVariables } from "../../middleware/auth.js";
+import { changesForAdmin } from "../../repositories/shop-history.js";
+import { issueEditorTicket } from "../../services/editorial-access.js";
 import { digest } from "../../services/operator-access.js";
 import { compactLogo } from "../../services/operator-logo.js";
 import { operatorMessage } from "../../services/operator-mail.js";
@@ -26,32 +29,6 @@ import {
   reconcileNotification,
 } from "../../services/operator-notification.js";
 import { operatorError, operatorId } from "../operator.js";
-
-const fields = new Set([
-  "name",
-  "url",
-  "contactEmail",
-  "categories",
-  "categoryIds",
-  "headquarters",
-  "region",
-  "shipping",
-  "paymentMethods",
-  "socialMedia",
-  "description",
-  "brandsOrProducts",
-  "logo",
-]);
-function historyChanges(changes: OperatorDiff) {
-  return Object.fromEntries(
-    Object.entries(changes)
-      .filter(([field]) => fields.has(field))
-      .map(([field, { before, after }]) => [
-        field,
-        field === "logo" ? { before: Boolean(before), after: Boolean(after) } : { before, after },
-      ]),
-  );
-}
 
 const missing = () => new HttpError(404, "Shop nicht gefunden.", "SHOP_NOT_FOUND");
 export const adminOperatorRoutes = new Hono<{ Variables: AuthVariables & { requestId: string } }>();
@@ -65,6 +42,16 @@ adminOperatorRoutes.use(
   },
   requireAdmin,
 );
+
+adminOperatorRoutes.post(path + "/editor-ticket", async (c) => {
+  if (
+    c.req.header("origin") !== new URL(env.DASHBOARD_URL).origin ||
+    !/^application\/json(?:;|$)/i.test(c.req.header("content-type") ?? "")
+  ) {
+    throw new HttpError(403, "Ungültige Anfrage.", "EDITORIAL_ORIGIN");
+  }
+  return ok(c, await issueEditorTicket(operatorId(c), getCookie(c, "session") ?? ""));
+});
 
 const notification = z.union([
   z
@@ -137,6 +124,7 @@ adminOperatorRoutes.get(path + "/history", async (c) => {
   const rows = await db
     .select({
       id: operatorHistory.id,
+      actor: operatorHistory.actor,
       createdAt: operatorHistory.createdAt,
       changes: operatorHistory.changes,
     })
@@ -146,7 +134,7 @@ adminOperatorRoutes.get(path + "/history", async (c) => {
   return ok(
     c,
     rows
-      .map((row) => ({ ...row, changes: historyChanges(row.changes) }))
+      .map((row) => ({ ...row, changes: changesForAdmin(row.changes) }))
       .filter((row) => Object.keys(row.changes).length),
   );
 });
@@ -155,6 +143,7 @@ adminOperatorRoutes.post(path + "/revoke", async (c) => {
   const shop = await db.transaction(async (tx) => {
     const [current] = await tx.select().from(shops).where(eq(shops.id, id)).for("update");
     if (!current) throw missing();
+    await tx.delete(editorialAccess).where(eq(editorialAccess.shopId, id));
     await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
     return current;
   });
@@ -227,6 +216,17 @@ adminOperatorRoutes.put(path + "/logo", async (c) => {
       .where(eq(shops.id, shopId))
       .for("update");
     if (!shop) throw missing();
+    const [existing] = await tx
+      .select({ logo: operatorProfiles.logo })
+      .from(operatorProfiles)
+      .where(eq(operatorProfiles.shopId, shopId));
+    const previous = existing?.logo ?? null;
+    if (previous === logo) return;
+    await tx.insert(operatorHistory).values({
+      shopId,
+      actor: "editorial",
+      changes: { logo: { before: previous && digest(previous), after: logo && digest(logo) } },
+    });
     await tx
       .insert(operatorProfiles)
       .values({ shopId, logo })
