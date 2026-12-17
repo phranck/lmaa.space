@@ -56,6 +56,10 @@ export const envSchema = z
     // value for the exemption to apply.
     INTERNAL_API_TOKEN: z.string().min(32).optional(),
     SMTP2GO_API_KEY: z.string().optional(),
+    SMTP2GO_WEBHOOK_TOKEN: z
+      .string()
+      .regex(/^[A-Za-z0-9._~+/-]{32,256}={0,2}$/)
+      .optional(),
     EMAIL_FROM: z.string().default("hallo@lmaa.space"),
     DASHBOARD_URL: z.string().url().optional(),
     FRONTEND_URL: z.string().url().optional(),
@@ -91,6 +95,13 @@ export const envSchema = z
     ENABLE_BANKING_PRIVATE_KEY: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.SMTP2GO_WEBHOOK_TOKEN && data.SMTP2GO_WEBHOOK_TOKEN === data.SMTP2GO_API_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["SMTP2GO_WEBHOOK_TOKEN"],
+        message: "Use a separate webhook credential",
+      });
+    }
     if (data.IP_HASH_SALT && data.IP_HASH_SALT.length < 16) {
       ctx.addIssue({
         code: z.ZodIssueCode.too_small,

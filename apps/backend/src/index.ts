@@ -33,6 +33,7 @@ import { publicRoutes } from "./routes/public.js";
 import { redirectUrlRoutes } from "./routes/redirect-urls.js";
 import { shopLogoRoutes } from "./routes/shop-logo.js";
 import { sitemapRoutes } from "./routes/sitemap.js";
+import { smtp2goWebhookRoutes } from "./routes/smtp2go-webhook.js";
 import { startBankWorker } from "./services/bank-ingestion.js";
 import { startPendingSponsorshipExpiry } from "./services/pending-sponsorships.js";
 import { startReviewWorker } from "./services/review/worker.js";
@@ -133,6 +134,7 @@ app.route("/api/v1/operator", operatorContactRoutes);
 app.route("/api/v1/operator", operatorEditorRoutes);
 app.route("/api/v1/operator", operatorRoutes);
 app.route(shopLogoPath, shopLogoRoutes);
+app.route("/api/v1/webhooks", smtp2goWebhookRoutes);
 app.route("/api/v1", publicRoutes);
 app.route("/api/v1/admin", adminRoutes);
 

@@ -223,8 +223,9 @@ afterEach(() => {
 });
 it("suppresses automatic responses on both initial batch and retry SMTP2GO requests", async () => {
   const { post, sink } = await load();
+  let count = 0;
   const network = vi.fn(async (_url: string, _init: RequestInit) =>
-    Response.json({ data: { succeeded: 1, failed: 0 } }),
+    Response.json({ data: { succeeded: 1, failed: 0, email_id: "fixture-" + ++count } }),
   );
   vi.stubGlobal("fetch", network);
   sink.mockImplementation(
@@ -233,6 +234,12 @@ it("suppresses automatic responses on both initial batch and retry SMTP2GO reque
   expect((await post(1)).status).toBe(200);
   expect((await post(2, { action: "retry", at: past })).status).toBe(200);
   expect(network).toHaveBeenCalledTimes(2);
+  const expected = [1, 2].map((n) =>
+    createHash("sha256")
+      .update("fixture-" + n)
+      .digest("hex"),
+  );
+  expect(history.map((row) => row[3])).toEqual(expected);
   for (const [, request] of network.mock.calls) {
     expect.soft(JSON.parse(request.body as string).custom_headers).toEqual([
       { header: "Auto-Submitted", value: "auto-generated" },

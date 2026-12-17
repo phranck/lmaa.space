@@ -21,7 +21,12 @@ describe("shop operator persistence", () => {
     const constraints = migrations.find((m) => m.tag === "0107_operator_constraints");
     if (!creation || !constraints) throw new Error("Missing operator migration");
     expect(creation.createdTables.sort()).toEqual(tables.map((t) => getTableConfig(t).name).sort());
-    const sql = [creation, constraints].map((m) => readFileSync(m.filePath, "utf8")).join("\n");
+    const sql = migrations
+      .filter(
+        (m) => m === creation || m === constraints || m.createdTables.includes("operator_bounces"),
+      )
+      .map((m) => readFileSync(m.filePath, "utf8"))
+      .join("\n");
     for (const statement of sql
       .replaceAll("--> statement-breakpoint", "")
       .split(";")

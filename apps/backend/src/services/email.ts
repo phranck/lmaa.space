@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { extractRecipientAddress, isEmailRecipient } from "../lib/email-address.js";
 import { logger } from "../lib/logger.js";
+import { smtp2goId } from "../lib/smtp2go-id.js";
 import { recordBackgroundError } from "./background-errors.js";
 
 /**
@@ -75,6 +76,7 @@ export async function sendStagingCode(
  */
 interface Smtp2goResponse {
   data?: {
+    email_id?: unknown;
     succeeded?: number;
     failed?: number;
     failures?: unknown[];
@@ -109,6 +111,7 @@ export async function sendMail(
   html: string,
   options?: {
     automatedOperatorInvitation?: boolean;
+    onAcceptedId?: (id: string) => void;
     replyTo?: string;
     errorSource?: string;
     onUnknown?: () => void;
@@ -211,6 +214,21 @@ async function postMail(
       return false;
     }
 
+    const id = smtp2goId(data.email_id);
+    if (id) options?.onAcceptedId?.(id);
+    else if (options?.onAcceptedId) {
+      logger.warn(
+        {
+          operation: errorSource,
+          code: "SMTP2GO_MISSING_EMAIL_ID",
+          errorId: crypto.randomUUID(),
+          status: response.status,
+          outcome: "accepted_without_correlation",
+          cause: "Missing or invalid SMTP2GO email ID",
+        },
+        "Email accepted without bounce correlation",
+      );
+    }
     logger.info({ succeeded: data?.succeeded }, "email accepted by SMTP2GO");
     return true;
   } catch (err) {

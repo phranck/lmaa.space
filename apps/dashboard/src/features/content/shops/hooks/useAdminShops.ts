@@ -1,6 +1,9 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type {
+  AdminShopDetail,
+  AdminUser,
+  ShopBounceFilter,
   AdminShopListItem,
   Shop,
   ShopMutableVisibility,
@@ -9,6 +12,7 @@ import type {
 } from "@lmaa/shared";
 import type { ShopEditFormValue } from "@lmaa/ui/shop-edit-form";
 
+import { useAuth } from "@/features/auth/AuthContext.tsx";
 import type { ShopDeleteMode } from "@/features/content/shops/ShopDeleteReasonCard.tsx";
 import { api } from "@/lib/api.ts";
 import { toHeadquartersPayload } from "@/lib/form-payload-builders.ts";
@@ -24,13 +28,18 @@ export type { ShopEditFormValue };
  * Loads admin shop summaries, optionally filtered by visibility.
  *
  * @param visibility - Optional visibility filter.
+ * @param bounce - Latest invitation bounce filter.
  * @returns React Query result with shop rows.
  */
-export function useAdminShops(visibility?: ShopVisibility) {
+export function useAdminShops(visibility?: ShopVisibility, bounce: ShopBounceFilter = "all") {
+  const { user } = useAuth();
+  const params = new URLSearchParams();
+  if (visibility) params.set("visibility", visibility);
+  if (bounce !== "all") params.set("bounce", bounce);
   return useQuery({
-    queryKey: ["shops-admin", visibility],
-    queryFn: () =>
-      api.get<AdminShopListItem[]>(`/admin/shops${visibility ? `?visibility=${visibility}` : ""}`),
+    queryKey: ["shops-admin", visibility, bounce, user?.id, user?.role],
+    enabled: !!user,
+    queryFn: () => api.get<AdminShopListItem[]>(`/admin/shops${params.size ? `?${params}` : ""}`),
     staleTime: 60 * 1000,
   });
 }
@@ -84,12 +93,12 @@ export function useSetShopVisibility() {
   });
 }
 
-function getAdminShopQueryKey(id: number | null) {
-  return ["shop", id] as const;
+function getAdminShopQueryKey(id: number | null, user: AdminUser | null) {
+  return ["shop", id, user?.id, user?.role] as const;
 }
 
 function getAdminShopQueryFn(id: number) {
-  return () => api.get<Shop>(`/admin/shops/${id}`);
+  return () => api.get<AdminShopDetail>(`/admin/shops/${id}`);
 }
 
 /**
@@ -99,9 +108,10 @@ function getAdminShopQueryFn(id: number) {
  * @returns React Query result with shop detail.
  */
 export function useAdminShop(id: number | null) {
+  const { user } = useAuth();
   return useQuery({
-    queryKey: getAdminShopQueryKey(id),
-    queryFn: id === null ? skipToken : getAdminShopQueryFn(id),
+    queryKey: getAdminShopQueryKey(id, user),
+    queryFn: !user || id === null ? skipToken : getAdminShopQueryFn(id),
     staleTime: 60 * 1000,
   });
 }
@@ -225,12 +235,13 @@ export function usePreviewImage(url: string | null) {
 }
 
 export function useSetShopOgImage(shopId: number) {
+  const { user } = useAuth();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (ogImage: string | null) =>
       api.patch<{ ogImage: string | null }>(`/admin/shops/${shopId}/og-image`, { ogImage }),
     onSuccess: ({ ogImage }) => {
-      qc.setQueryData<Shop | undefined>(["shop", shopId], (current) =>
+      qc.setQueryData<AdminShopDetail>(getAdminShopQueryKey(shopId, user), (current) =>
         current ? { ...current, ogImage } : current,
       );
       qc.invalidateQueries({ queryKey: profileKey(shopId) });

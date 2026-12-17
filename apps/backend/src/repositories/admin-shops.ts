@@ -1,9 +1,10 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type {
   AdminShopListItem,
   PaymentMethodKey,
-  Shop as SharedShop,
+  AdminShopDetail,
+  ShopBounceFilter,
   ShopCheckNotes,
   ShopMutableVisibility,
   ShopVisibility,
@@ -59,13 +60,46 @@ export interface UpdateAdminShopData {
   reviewData?: Record<string, unknown> | null;
 }
 
+// Join at most one event per shop before category aggregation. Choose the latest
+// event before filtering by type, including imports that have no local mail ID.
+function bounceProjection(enabled: boolean) {
+  if (!enabled) return { select: sql``, join: sql``, group: sql`` };
+  return {
+    select: sql`CASE WHEN b.event_key IS NOT NULL THEN json_build_object(
+      'occurredAt', to_char(b.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'type', b.type, 'reason', b.reason
+    ) END AS "latestBounce",`,
+    join: sql`LEFT JOIN operator_bounces b ON b.event_key = (
+      SELECT e.event_key FROM operator_bounces e WHERE e.shop_id = s.id
+      ORDER BY e.occurred_at DESC, e.event_key DESC LIMIT 1
+    )`,
+    group: sql`, b.event_key`,
+  };
+}
+
+function bounceCondition(filter?: ShopBounceFilter) {
+  if (filter === "with") return sql`b.event_key IS NOT NULL`;
+  if (filter === "without") return sql`b.event_key IS NULL`;
+  if (filter === "hard" || filter === "soft") return sql`b.type = ${filter}`;
+  return undefined;
+}
+
 /**
  * Lists all shops with categories and deletion metadata.
  *
  * @param visibility - Optional visibility filter.
+ * @param bounce - Omit for callers without delivery access.
  * @returns Shop summaries sorted by name.
  */
-export async function listAdminShops(visibility?: ShopVisibility): Promise<AdminShopListItem[]> {
+export async function listAdminShops(
+  visibility?: ShopVisibility,
+  bounce?: ShopBounceFilter,
+): Promise<AdminShopListItem[]> {
+  const projection = bounceProjection(bounce !== undefined);
+  const condition = and(
+    visibility ? sql`s.visibility = ${visibility}` : undefined,
+    bounceCondition(bounce),
+  );
   const rows = await db.execute<AdminShopListItem & Record<string, unknown>>(sql`
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
@@ -98,18 +132,20 @@ export async function listAdminShops(visibility?: ShopVisibility): Promise<Admin
              'note', sr.note,
              'isActive', sr.is_active
            ) ELSE NULL END as reminder,
+           ${projection.select}
            COALESCE(
              json_agg(json_build_object('id', c.id, 'slug', c.slug, 'name', c.name))
              FILTER (WHERE c.id IS NOT NULL),
              '[]'::json
            ) as categories
     FROM shops s
+    ${projection.join}
     LEFT JOIN shop_categories sc ON sc.shop_id = s.id
     LEFT JOIN categories c ON c.id = sc.category_id
     LEFT JOIN admin_users u ON u.id = s.deleted_by
     LEFT JOIN shop_reminders sr ON sr.shop_id = s.id
-    ${visibility ? sql`WHERE s.visibility = ${visibility}` : sql``}
-    GROUP BY s.id, u.username, u.first_name, u.last_name, sr.id, sr.remind_at, sr.note, sr.is_active
+    ${condition ? sql`WHERE ${condition}` : sql``}
+    GROUP BY s.id, u.username, u.first_name, u.last_name, sr.id, sr.remind_at, sr.note, sr.is_active${projection.group}
     ORDER BY s.name
   `);
 
@@ -126,8 +162,12 @@ export async function listAdminShops(visibility?: ShopVisibility): Promise<Admin
  * @param id - Shop id.
  * @returns Shop detail or `null` when missing.
  */
-export async function getAdminShopById(id: number): Promise<SharedShop | null> {
-  const [shop] = await db.execute<SharedShop & Record<string, unknown>>(sql`
+export async function getAdminShopById(
+  id: number,
+  includeBounce = false,
+): Promise<AdminShopDetail | null> {
+  const projection = bounceProjection(includeBounce);
+  const [shop] = await db.execute<AdminShopDetail & Record<string, unknown>>(sql`
     SELECT s.id, s.name,
            (SELECT slug FROM shop_slugs WHERE shop_id = s.id) AS slug,
            s.url, s.region, s.pickup, s.shipping, s.description,
@@ -144,16 +184,18 @@ export async function getAdminShopById(id: number): Promise<SharedShop | null> {
            s.social_media as "socialMedia",
            s.payment_methods as "paymentMethods",
            s.created_at as "createdAt", to_char(s.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "updatedAt",
+           ${projection.select}
            COALESCE(
              json_agg(json_build_object('id', c.id, 'slug', c.slug, 'name', c.name))
              FILTER (WHERE c.id IS NOT NULL),
              '[]'::json
            ) as categories
     FROM shops s
+    ${projection.join}
     LEFT JOIN shop_categories sc ON sc.shop_id = s.id
     LEFT JOIN categories c ON c.id = sc.category_id
     WHERE s.id = ${id}
-    GROUP BY s.id
+    GROUP BY s.id${projection.group}
   `);
 
   const headquartersByShopId = shop ? await loadShopHeadquartersMap([id]) : null;

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const recordBackgroundError = vi.fn();
+const warn = vi.fn();
 
 interface EnvOverride {
   NODE_ENV?: string;
@@ -22,7 +23,7 @@ async function loadEmailModule(overrides: EnvOverride = {}) {
   }));
 
   vi.doMock("../lib/logger.js", () => ({
-    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    logger: { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() },
   }));
 
   vi.doMock("../services/background-errors.js", () => ({ recordBackgroundError }));
@@ -112,6 +113,64 @@ describe("sendMail (SMTP2GO)", () => {
     expect(recordBackgroundError).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { succeeded: 1, failed: 0, email_id: "1er8bV-6Tw0Mi-7h", expected: true },
+    { succeeded: 1, failed: 0, email_id: undefined, expected: true },
+    { succeeded: 1, failed: 0, email_id: "bad\nheader", expected: true },
+    { succeeded: 0, failed: 1, email_id: "1er8bV-6Tw0Mi-7h", expected: false },
+    { succeeded: 1, failed: 1, email_id: "1er8bV-6Tw0Mi-7h", expected: false },
+  ])(
+    "exposes a valid SMTP2GO email ID only after confirmed acceptance ($succeeded/$failed, $email_id)",
+    async ({ expected, ...data }) => {
+      stubFetch({ ok: true, status: 200, json: { request_id: "not-an-email-id", data } });
+      const { sendMail } = await loadEmailModule();
+      const onAcceptedId = vi.fn();
+      expect(
+        await sendMail("user@example.com", "Hi", "body", { onAcceptedId, onUnknown: vi.fn() }),
+      ).toBe(expected);
+      if (expected && data.email_id === "1er8bV-6Tw0Mi-7h")
+        expect(onAcceptedId).toHaveBeenCalledExactlyOnceWith(data.email_id);
+      else expect(onAcceptedId).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, "private\ninvalid"])(
+    "warns without retrying when an accepted invitation lacks a usable ID (%s)",
+    async (email_id) => {
+      const network = stubFetch({
+        ok: true,
+        status: 200,
+        json: { request_id: "private", data: { succeeded: 1, failed: 0, email_id } },
+      });
+      const { sendMail } = await loadEmailModule();
+      const onUnknown = vi.fn();
+      const onAcceptedId = vi.fn();
+      expect(
+        await sendMail("private@example.invalid", "private", "private", {
+          errorSource: "operator-invitation",
+          onAcceptedId,
+          onUnknown,
+        }),
+      ).toBe(true);
+      expect(network).toHaveBeenCalledOnce();
+      expect(onUnknown).not.toHaveBeenCalled();
+      expect(onAcceptedId).not.toHaveBeenCalled();
+      expect(recordBackgroundError).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        {
+          operation: "operator-invitation",
+          code: "SMTP2GO_MISSING_EMAIL_ID",
+          errorId: expect.any(String),
+          status: 200,
+          outcome: "accepted_without_correlation",
+          cause: "Missing or invalid SMTP2GO email ID",
+        },
+        expect.any(String),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/private|test-key/);
+    },
+  );
+
   it("preserves a validated Reply-To alongside the automatic invitation headers", async () => {
     const network = stubFetch({
       ok: true,
@@ -123,6 +182,7 @@ describe("sendMail (SMTP2GO)", () => {
       replyTo: "reply@example.com",
       automatedOperatorInvitation: true,
     });
+    expect(warn).not.toHaveBeenCalled();
     expect(JSON.parse(network.mock.calls[0][1].body).custom_headers).toEqual([
       { header: "Reply-To", value: "reply@example.com" },
       { header: "Auto-Submitted", value: "auto-generated" },

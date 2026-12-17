@@ -1732,8 +1732,40 @@ export const operatorMail = pgTable(
     kind: text("kind").notNull(),
     outcome: text("outcome").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    providerMessageDigest: text("provider_message_digest").unique(),
   },
-  (t) => [index("operator_mail_shop").on(t.shopId, t.createdAt)],
+  (t) => [
+    index("operator_mail_shop").on(t.shopId, t.createdAt),
+    check(
+      "operator_mail_provider_digest",
+      sql`${t.providerMessageDigest} IS NULL OR (
+      ${t.providerMessageDigest} ~ '^[0-9a-f]{64}$' AND ${t.outcome} = 'accepted'
+      AND ${t.kind} IN ('approval', 'invitation', 'notification', 'notification-repeat')
+    )`,
+    ),
+  ],
+);
+
+/** Final delivery failures are separate from the provider's initial acceptance. */
+export const operatorBounces = pgTable(
+  "operator_bounces",
+  {
+    eventKey: text("event_key").primaryKey(),
+    shopId: operatorShopId(),
+    mailId: integer("mail_id").references(() => operatorMail.id, { onDelete: "set null" }),
+    type: text("type").$type<"hard" | "soft">().notNull(),
+    reason: text("reason").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("operator_bounces_shop_time").on(t.shopId, t.occurredAt),
+    check("operator_bounces_event_key", sql`${t.eventKey} ~ '^[0-9a-f]{64}$'`),
+    check("operator_bounces_type", sql`${t.type} IN ('hard', 'soft')`),
+    check(
+      "operator_bounces_reason",
+      sql`length(btrim(${t.reason})) BETWEEN 1 AND 500 AND length(${t.reason}) <= 500`,
+    ),
+  ],
 );
 
 export type OperatorDiff = Record<string, { before: unknown; after: unknown }>;

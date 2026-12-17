@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
+import type { AdminShopListItem } from "@lmaa/shared";
 import { DashboardSection } from "@lmaa/ui/dashboard-section";
 
 import { DashboardButton } from "@/components/ui/DashboardButton.tsx";
@@ -11,13 +12,15 @@ import { api } from "@/lib/api.ts";
 import { FRONTEND_URL } from "@/lib/env.ts";
 
 import { operatorPath } from "./hooks/useShopOperator.ts";
+import { OperatorBounce } from "./OperatorBounce.tsx";
 import { OperatorNotification } from "./OperatorNotification.tsx";
 
 type Props = {
   id: number;
   name: string;
+  latestBounce: AdminShopListItem["latestBounce"];
 };
-export function OperatorSection({ id, name }: Props) {
+export function OperatorSection({ id, name, latestBounce }: Props) {
   const [confirm, setConfirm] = useState(false);
   const revoke = useMutation({
     mutationFn: () =>
@@ -32,6 +35,7 @@ export function OperatorSection({ id, name }: Props) {
         title="Shopbetreiber"
       />
       <DashboardSection.Body className="space-y-3 text-sm">
+        <OperatorBounce bounce={latestBounce} details />
         <div className="flex flex-wrap gap-2">
           <DashboardButton
             onClick={() =>
