@@ -260,6 +260,7 @@ main {
   height: 0.4rem;
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
+  transition: transform var(--history-motion, 0s);
   transform: rotate(-45deg);
 }
 .log details[open] .chevron::before {

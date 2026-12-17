@@ -98,6 +98,7 @@ beforeEach(() => {
         .replace(/\$\d+/g, "?")
         .replace(/\bdefault\b/g, "NULL")
         .replaceAll("::jsonb", "")
+        .replaceAll("strpos(", "instr(")
         .replaceAll("::int", ""),
     );
   const proxy = drizzle(async (q, p) => {
@@ -177,6 +178,36 @@ it("combines, sanitizes and pages edit groups and both deletion types", async ()
     total: 3,
   });
   expect((await (await history("?page=10&limit=1")).json()).data).toEqual({ items: [], total: 3 });
+});
+it("searches shop names and URLs before counting and paging all event types", async () => {
+  expect((await remove()).status).toBe(200);
+  expect((await history("?q=market", "moderator")).status).toBe(403);
+  const search = async (query: string) => {
+    const response = await history("?q=" + query, "owner");
+    expect(response.status).toBe(200);
+    return (await response.json()).data;
+  };
+  expect(await search("+MaRkEt+&limit=1&page=2")).toMatchObject({
+    items: [{ type: "edit" }],
+    total: 2,
+  });
+  expect(await search("market&type=editorial")).toMatchObject({
+    items: [{ type: "editorial" }],
+    total: 1,
+  });
+  expect(await search("market&type=self")).toEqual({ items: [], total: 0 });
+  expect(await search("HrE")).toMatchObject({ items: [{ type: "self" }], total: 1 });
+  expect(await search("+++")).toMatchObject({ total: 3 });
+});
+it("matches literal punctuation and excludes notes, reasons and change values", async () => {
+  fixture.exec("update shops set name='100%_Real' where id=2");
+  expect((await remove()).status).toBe(200);
+  for (const q of ["%", "_", "internal", "decision", "Before", "private"]) {
+    const response = await history("?q=" + encodeURIComponent(q));
+    expect(response.status).toBe(200);
+    const expected = q === "%" || q === "_" ? [{ shopId: 2 }] : [];
+    expect((await response.json()).data).toMatchObject({ items: expected, total: expected.length });
+  }
 });
 it("rolls back editorial deletion if recording the block fails", async () => {
   fixture.exec(

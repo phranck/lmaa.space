@@ -5,6 +5,7 @@ import { strToU8, zipSync } from "fflate";
 import { resolveLogoBackground, type ExportSnapshot } from "@lmaa/shared";
 import tokens from "@lmaa/shared/styles/tokens.css?raw";
 
+import historyStyles from "../../../../../../packages/shared/styles/history.css?raw";
 import { archivePage } from "./archive-page";
 import styles from "./archive.css?raw";
 import license from "./barlow-OFL.txt?raw";
@@ -24,7 +25,9 @@ function stylesheet(color: string | null) {
     const family = name.includes("condensed") ? "Barlow Condensed" : "Barlow";
     return `@font-face{font-family:"${family}";font-weight:${name.includes("400") ? "400" : "600"};src:url("${url}") format("woff2")}`;
   });
-  return [...faces, tokens, cards, styles, `:root{--logo-bg:${background}}`].join("\n");
+  return [...faces, tokens, cards, historyStyles, styles, `:root{--logo-bg:${background}}`].join(
+    "\n",
+  );
 }
 
 export async function createShopArchive(snapshot: ExportSnapshot): Promise<Blob> {

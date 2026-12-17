@@ -20,6 +20,7 @@ import { api } from "@/lib/api.ts";
 import { historyLabels } from "./history-labels.ts";
 import { OperatorChanges } from "./OperatorHistory.tsx";
 import styles from "./ShopHistoryPage.module.css";
+import { ShopsFooterSearch } from "./ShopsFooterSearch.tsx";
 
 const compactLabels = {
   de: { edit: "Geändert", editorial: "Gelöscht", self: "Selbstlöschung" },
@@ -71,15 +72,17 @@ export function ShopHistoryPage() {
   const labels = historyLabels[locale];
   const [search, setSearch] = useSearchParams();
   const type = types.find((value) => value === search.get("type")) ?? "all";
+  const query = search.get("q") ?? "";
   const rawPage = Number(search.get("page"));
   const page = Number.isInteger(rawPage) && rawPage >= 1 && rawPage <= 2147483647 ? rawPage : 1;
   const params = new URLSearchParams();
   if (type !== "all") params.set("type", type);
+  if (query.trim()) params.set("q", query.trim());
   params.set("page", String(page));
   params.set("limit", String(limit));
   const { data: categories = [] } = useAdminCategories(allowed);
   const history = useQuery({
-    queryKey: ["shop-history", user?.id, user?.role, type, page],
+    queryKey: ["shop-history", user?.id, user?.role, type, query.trim(), page],
     queryFn: () =>
       api.get<{ items: ShopHistoryItem[]; total: number }>(`/admin/shops/history?${params}`),
     enabled: allowed,
@@ -88,11 +91,12 @@ export function ShopHistoryPage() {
     retry: false,
   });
   if (!allowed) return null;
-  function change(value: string, nextPage = 1) {
+  function change(value: string, nextPage = 1, term = query, replace = false) {
     const next = new URLSearchParams();
     if (value !== "all") next.set("type", value);
+    if (term) next.set("q", term);
     if (nextPage > 1) next.set("page", String(nextPage));
-    setSearch(next);
+    setSearch(next, { replace });
   }
   const pages = Math.max(1, Math.ceil((history.data?.total ?? 0) / limit));
   return (
@@ -111,7 +115,10 @@ export function ShopHistoryPage() {
               options={types.map((value) => ({ value, label: labels[value] }))}
             />
           </div>
-          <DashboardButton disabled={type === "all" && page === 1} onClick={() => change("all")}>
+          <DashboardButton
+            disabled={type === "all" && page === 1 && !query}
+            onClick={() => change("all", 1, "")}
+          >
             {labels.reset}
           </DashboardButton>
         </div>
@@ -125,7 +132,7 @@ export function ShopHistoryPage() {
               <p>{labels.empty}</p>
             ) : (
               history.data.items.map((item) => (
-                <details key={item.id} className={styles.row}>
+                <details data-history-entry key={item.id} className={styles.row}>
                   <summary
                     className={styles.summary}
                     aria-label={`${item.shopName}, ${labels[item.type]}, ${formatDateTime(item.createdAt, locale)}`}
@@ -181,6 +188,7 @@ export function ShopHistoryPage() {
           )}
         </DashboardSection>
       </PageBody>
+      <ShopsFooterSearch search={query} onSearchChange={(term) => change(type, 1, term, true)} />
     </PageLayout>
   );
 }
