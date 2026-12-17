@@ -43,6 +43,7 @@ vi.mock("@/features/content/hooks/useAdminCategories.ts", () => ({
   useAdminCategories: () => ({ data: [] }),
 }));
 vi.mock("@/lib/api.ts", () => ({ api: { get: vi.fn() } }));
+vi.mock("@/lib/env.ts", () => ({ FRONTEND_URL: "https://site.test" }));
 
 afterEach(() => {
   cleanup();
