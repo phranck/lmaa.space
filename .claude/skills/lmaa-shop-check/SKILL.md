@@ -2,13 +2,6 @@
 name: lmaa-shop-check
 description: Prüft Shops nach den lmaa.space-Aufnahmekriterien.
 version: 0.3.2
-author: Frank Gregor (phranck), Hermes Agent
-license: MIT
-platforms: [linux, macos, windows]
-metadata:
-  hermes:
-    tags: [lmaa-space, shop, review, research]
-    related_skills: []
 ---
 
 # lmaa.space Shop Check
