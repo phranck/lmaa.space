@@ -206,6 +206,45 @@ describe("costLimitToNano", () => {
 });
 
 describe("batch billing", () => {
+  it("charges the one-hour write rate for the cache requested by shop checks", () => {
+    const usage = { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 1_000_000 };
+    expect(calculateReviewCost(usage, MODEL, undefined, "batch").totalNano).toBe("5000000000");
+  });
+
+  it("keeps web searches at one cent each even in a batch", () => {
+    const usage = { inputTokens: 0, outputTokens: 0, webSearchCalls: 2 };
+    expect(calculateReviewCost(usage, MODEL, undefined, "batch").totalNano).toBe("20000000");
+  });
+
+  it("prices each part of an Opus 5.5 review, including the reduced cache read rate", () => {
+    const usage = {
+      inputTokens: 20_000,
+      outputTokens: 4_000,
+      cacheWriteTokens: 10_000,
+      cachedInputTokens: 200_000,
+      webSearchCalls: 5,
+    };
+    const cost = calculateReviewCost(usage, "claude-opus-5-5", undefined, "batch");
+    expect(cost).toMatchObject({
+      totalNano: "190000000",
+      complete: true,
+      rateCardVersion: "anthropic-2026-12-18",
+    });
+    expect(calculateReviewCost(usage, MODEL, undefined, "batch").totalNano).toBe("250000000");
+  });
+
+  it("applies the reported cache durations separately across turns", () => {
+    const usage = sumReviewUsage([
+      { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 2_000, cacheWrite1hTokens: 1_000 },
+      { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 3_000, cacheWrite1hTokens: 3_000 },
+    ]);
+    expect(usage.cacheWrite1hTokens).toBe(4_000);
+    // 4,000 tokens at $4/MTok plus 1,000 at $2.50/MTok.
+    expect(calculateReviewCost(usage, "claude-opus-5-5", undefined, "batch").totalNano).toBe(
+      "18500000",
+    );
+  });
+
   it("prices a batched run at half", () => {
     // The provider charges 50% of the standard prices for batched usage, so a
     // check recorded at the standard rate would overstate what was spent and
@@ -244,6 +283,8 @@ describe("a retired provider's rate card", () => {
 describe("hasReviewPrices", () => {
   it("covers every model the settings offer", () => {
     expect(hasReviewPrices(REVIEW_DEFAULT_MODEL)).toBe(true);
+    expect(hasReviewPrices("claude-opus-5-5")).toBe(true);
+    expect(hasReviewPrices("claude-opus-5")).toBe(true);
     expect(hasReviewPrices("claude-sonnet-5")).toBe(true);
   });
 

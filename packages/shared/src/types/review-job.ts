@@ -13,6 +13,8 @@ export interface ReviewUsage {
   inputTokens?: number;
   /** Input tokens written into the provider's cache, billed above the plain input rate. */
   cacheWriteTokens?: number;
+  /** Subset of cacheWriteTokens written for one hour. The remainder is cached for five minutes. */
+  cacheWrite1hTokens?: number;
   /** Input tokens served from the provider's cache at the reduced rate. */
   cachedInputTokens?: number;
   /** Output tokens that appear in the answer. */

@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 
 import { REVIEW_RESULT_SCHEMA_VERSION, reviewResultSchema } from "@lmaa/contracts";
 import type { ReviewResult } from "@lmaa/contracts";
+import { REVIEW_EFFORT_LEVELS } from "@lmaa/shared";
 import type { ReviewAttemptRecord, ReviewCost, ReviewJobState, ReviewVerdict } from "@lmaa/shared";
 
 import { db } from "../../db/client.js";
@@ -214,7 +215,19 @@ export class ReviewWorker {
       const job = await claimNextReviewJob(WORKER_ID, LEASE_MS);
       if (!job) return;
 
-      await this.runJob(job, provider, settings);
+      // The submitted batch and any continuation belong to the same model,
+      // even if the dashboard selection changed while the provider was working.
+      const activeProvider =
+        job.providerResponseId &&
+        job.model &&
+        (job.model !== provider.model || job.reasoningEffort !== provider.effort)
+          ? this.createProvider({
+              ...settings,
+              model: job.model,
+              effort: REVIEW_EFFORT_LEVELS.find((level) => level === job.reasoningEffort) ?? null,
+            })
+          : provider;
+      await this.runJob(job, activeProvider, settings);
     } finally {
       this.running = false;
     }
@@ -360,7 +373,7 @@ export class ReviewWorker {
       return;
     }
 
-    // Every check is submitted as a batch, which the provider bills at half.
+    // The provider's billing mode determines the token discount.
     const cost = calculateReviewCost(outcome.usage, outcome.model, undefined, provider.billing);
     const attemptRecord = buildAttemptRecord(job, provider, outcome, cost, startedAt);
 
