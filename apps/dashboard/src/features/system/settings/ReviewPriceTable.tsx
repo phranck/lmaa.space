@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+
 import type { ReviewModelOption, ReviewPriceLine } from "@lmaa/shared";
 
 import { type ColumnDef, DataTable } from "@/components/ui/Table.tsx";
@@ -50,20 +52,23 @@ const numberColumn = "w-[21%] !px-2 text-right tabular-nums whitespace-nowrap";
 export function ReviewPriceTable({ model }: { model?: ReviewModelOption }) {
   const { locale, formatNumber } = useI18n();
   const t = labels[locale];
-  if (!model?.pricing) {
-    return (
-      <p role="status" className="text-sm text-[var(--ds-text-muted)]">
-        {t.unavailable}
-      </p>
-    );
+  const currency = model?.pricing?.currency;
+  const money = useMemo(
+    () =>
+      currency
+        ? new Intl.NumberFormat(locale, {
+            style: "currency",
+            currency,
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 6,
+          })
+        : null,
+    [currency, locale],
+  );
+  if (!model?.pricing || !money) {
+    return <output className="text-sm text-[var(--ds-text-muted)]">{t.unavailable}</output>;
   }
   const { pricing } = model;
-  const money = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: pricing.currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 6,
-  });
   const columns: ColumnDef<ReviewPriceLine>[] = [
     { id: "item", header: t.item, cell: (line) => t[line.item], className: "!px-2" },
     {
@@ -98,9 +103,13 @@ export function ReviewPriceTable({ model }: { model?: ReviewModelOption }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="text-sm font-medium text-[var(--ds-text)]" role="status">
+      <output className="text-sm font-medium text-[var(--ds-text)]" htmlFor="review-model">
         {t.title} · {model.displayName} ({pricing.currency})
-      </div>
+        <span className="sr-only">
+          {" "}
+          · {t.total} {money.format(pricing.total)}
+        </span>
+      </output>
       <p className="text-xs text-[var(--ds-text-muted)]">{t.units}</p>
       <div
         className={`${styles.prices} overflow-hidden rounded-lg border border-[var(--ds-border)]`}
