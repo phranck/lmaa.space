@@ -1,4 +1,4 @@
-import type { ReviewModelOption } from "./hooks/useSystemSettings.ts";
+import type { ReviewModelOption } from "@lmaa/shared";
 
 /** One entry of the model field. */
 export interface ReviewModelChoiceOption {
@@ -39,7 +39,7 @@ export interface ReviewModelChoice {
  */
 export function resolveReviewModelChoice(
   configured: string,
-  available: readonly ReviewModelOption[],
+  available: readonly Pick<ReviewModelOption, "id" | "displayName">[],
 ): ReviewModelChoice {
   const options: ReviewModelChoiceOption[] = available.map((model) => ({
     value: model.id,

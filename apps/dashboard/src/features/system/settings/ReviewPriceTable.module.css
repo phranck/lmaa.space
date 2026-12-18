@@ -1,0 +1,40 @@
+.prices {
+  container-type: inline-size;
+}
+
+.detail {
+  display: none;
+}
+
+@container (max-width: 24rem) {
+  .prices tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+
+  .prices th:not(:first-child, :last-child) {
+    display: none;
+  }
+
+  .prices tbody td:nth-child(2),
+  .prices tbody td:nth-child(3) {
+    grid-row: 2;
+    padding-top: 0;
+    color: var(--ds-text-muted);
+    font-size: 0.75rem;
+  }
+
+  .prices tbody td:nth-child(2) {
+    text-align: left;
+  }
+
+  .prices td,
+  .prices th {
+    width: auto;
+  }
+
+  .detail {
+    display: inline;
+  }
+}

@@ -1,4 +1,29 @@
 import type { ReviewJobState, ReviewReportState, ReviewVerdict } from "../constants/review-jobs.js";
+import type { ReviewEffortLevel } from "../constants/settings.js";
+
+/** One line of the fixed usage example shown beside the model picker. */
+export interface ReviewPriceLine {
+  item: "input" | "output" | "write5m" | "write1h" | "read" | "search";
+  /** Price per million tokens, or per individual search. */
+  rate: number;
+  quantity: number;
+  cost: number;
+}
+
+/** Batch rates and an example check, all in the dashboard's display currency. */
+export interface ReviewModelPricing {
+  currency: string;
+  lines: ReviewPriceLine[];
+  total: number;
+}
+
+/** A model offered for automated reviews, with the efforts supported by its provider. */
+export interface ReviewModelOption {
+  id: string;
+  displayName: string;
+  efforts: ReviewEffortLevel[];
+  pricing: ReviewModelPricing;
+}
 
 /**
  * Token counts and tool calls a provider reported for one attempt.
