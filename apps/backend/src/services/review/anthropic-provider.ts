@@ -122,9 +122,12 @@ const MAX_SEARCHES = 8;
  */
 function readUsage(message: BetaMessage): ReviewUsage {
   const usage = message.usage;
+  const writes = usage.cache_creation_input_tokens ?? 0;
   return {
     inputTokens: usage.input_tokens,
-    cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+    cacheWriteTokens: writes,
+    // The only explicit cache breakpoint in submitBatch lasts one hour.
+    cacheWrite1hTokens: usage.cache_creation?.ephemeral_1h_input_tokens ?? writes,
     cachedInputTokens: usage.cache_read_input_tokens ?? 0,
     outputTokens: usage.output_tokens,
     reasoningTokens: usage.output_tokens_details?.thinking_tokens ?? 0,

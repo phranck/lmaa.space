@@ -73,7 +73,7 @@ export const SYSTEM_SETTINGS_KEYS = [
  * a test can hold it against the rate card. A default the card cannot price
  * would be costed at zero and would pass the daily ceiling untouched.
  */
-export const REVIEW_DEFAULT_MODEL = "claude-opus-5";
+export const REVIEW_DEFAULT_MODEL = "claude-opus-5-5";
 
 /**
  * Values the automated review falls back to when no setting has been saved.

@@ -110,6 +110,37 @@ describe("a paused turn", () => {
     expect(outcome.usage.inputTokens).toBe(20);
     expect(outcome.usage.outputTokens).toBe(40);
   });
+
+  it("uses the Opus 5.5 batch rate and full search fees for the spending limit", async () => {
+    answers.push({
+      ...message("end_turn", '{"verdict":"onhold"}'),
+      usage: {
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 10_000,
+        cache_creation: { ephemeral_1h_input_tokens: 8_000, ephemeral_5m_input_tokens: 2_000 },
+        server_tool_use: { web_search_requests: 1 },
+      },
+    });
+    const provider = new AnthropicReviewProvider({
+      model: "claude-opus-5-5",
+      effort: "high",
+      apiKey: "k",
+    });
+    // $0.032 for the hour, $0.005 for five minutes and $0.01 for the search.
+    const outcome = await provider.runReview({
+      ...request,
+      context: { ...request.context, criteriaHash: "hash" },
+      costLimitNano: 46_999_999n,
+    });
+    expect(created[0]).toMatchObject({
+      requests: [
+        { params: { model: "claude-opus-5-5", system: [{ cache_control: { ttl: "1h" } }] } },
+      ],
+    });
+    expect(outcome.usage).toMatchObject({ cacheWriteTokens: 10_000, cacheWrite1hTokens: 8_000 });
+    expect(outcome.kind).toBe("budget_exceeded");
+  });
 });
 
 describe("a batch the provider has not finished", () => {

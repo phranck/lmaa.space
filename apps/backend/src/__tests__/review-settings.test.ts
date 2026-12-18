@@ -25,19 +25,22 @@ describe("the configured model", () => {
   });
 
   it("is the default when nothing has been saved", async () => {
-    expect((await loadReviewSettings()).model).toBe("claude-opus-5");
+    expect((await loadReviewSettings()).model).toBe("claude-opus-5-5");
   });
 
-  it("is what was saved", async () => {
-    stored = { [SETTINGS_KEYS.REVIEW_MODEL]: "claude-sonnet-5" };
-    expect((await loadReviewSettings()).model).toBe("claude-sonnet-5");
-  });
+  it.each(["claude-sonnet-5", "claude-opus-5", "claude-opus-5-5"])(
+    "honors an explicit selection of %s",
+    async (model) => {
+      stored = { [SETTINGS_KEYS.REVIEW_MODEL]: model };
+      expect((await loadReviewSettings()).model).toBe(model);
+    },
+  );
 
   it("falls back where the row holds nothing but space", async () => {
     // The settings table takes any string, and an empty model would leave the
     // adapter submitting a request without one.
     stored = { [SETTINGS_KEYS.REVIEW_MODEL]: "   " };
-    expect((await loadReviewSettings()).model).toBe("claude-opus-5");
+    expect((await loadReviewSettings()).model).toBe("claude-opus-5-5");
   });
 
   it("reaches the provider as configured when no rate card knows it", async () => {

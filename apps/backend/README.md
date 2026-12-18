@@ -56,19 +56,19 @@ Die automatisierte Prüfung eingehender Shop-Vorschläge läuft als Hintergrund-
 
 Alles andere sind Systemeinstellungen und stehen im Dashboard unter Einstellungen im Reiter „Automatische Prüfung". Eine Änderung wirkt beim nächsten Durchlauf des Workers, spätestens nach 30 Sekunden, und braucht kein Deployment.
 
-| Einstellung                             | Default         | Bedeutung                                                                                                                              |
-| --------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Modus                                   | `off`           | `off` nimmt keine Arbeit an. `assist` schreibt das Rechercheergebnis in den Vorschlag und setzt ihn auf „bereit zur Prüfung".          |
-| Aufnahmen automatisch freigeben         | aus             | Wirkt nur im Modus `assist`.                                                                                                           |
-| Ablehnungen automatisch veröffentlichen | aus             | Wirkt nur im Modus `assist`.                                                                                                           |
-| E-Mail bei automatischer Aufnahme       | keine           | Template, mit dem die Automatik an die vorschlagende Person schreibt. Ohne Template wird nichts versendet.                             |
-| E-Mail bei automatischer Ablehnung      | keine           | Wie oben, für eine Ablehnung. Der Link zur öffentlichen Begründung steckt im Template.                                                 |
-| Modell                                  | `claude-opus-5` | Zur Auswahl stehen die Modelle, die Anthropic meldet und die eine Prüfung auch ausführen können. Wird an jeder Prüfung mitgeschrieben. |
-| Denktiefe                               | `high`          | Angeboten wird, was das gewählte Modell laut Anbieter annimmt. Claude Sonnet 4.6 kennt zum Beispiel kein `xhigh`.                      |
-| Versuche je Vorschlag                   | `3`             | Danach endet die Prüfung als zurückgestellt.                                                                                           |
-| Deckel je Prüfung                       | `2` USD         | Bricht den laufenden Versuch ab.                                                                                                       |
-| Deckel je Tag                           | `10` USD        | Der Worker nimmt dann keine neuen Vorschläge mehr an.                                                                                  |
-| Bericht nach jeder Prüfung              | aus             | Braucht ein E-Mail-Template und geht an `OWNER_EMAIL`.                                                                                 |
+| Einstellung                             | Default           | Bedeutung                                                                                                                              |
+| --------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Modus                                   | `off`             | `off` nimmt keine Arbeit an. `assist` schreibt das Rechercheergebnis in den Vorschlag und setzt ihn auf „bereit zur Prüfung".          |
+| Aufnahmen automatisch freigeben         | aus               | Wirkt nur im Modus `assist`.                                                                                                           |
+| Ablehnungen automatisch veröffentlichen | aus               | Wirkt nur im Modus `assist`.                                                                                                           |
+| E-Mail bei automatischer Aufnahme       | keine             | Template, mit dem die Automatik an die vorschlagende Person schreibt. Ohne Template wird nichts versendet.                             |
+| E-Mail bei automatischer Ablehnung      | keine             | Wie oben, für eine Ablehnung. Der Link zur öffentlichen Begründung steckt im Template.                                                 |
+| Modell                                  | `claude-opus-5-5` | Zur Auswahl stehen die Modelle, die Anthropic meldet und die eine Prüfung auch ausführen können. Wird an jeder Prüfung mitgeschrieben. |
+| Denktiefe                               | `high`            | Angeboten wird, was das gewählte Modell laut Anbieter annimmt. Claude Sonnet 4.6 kennt zum Beispiel kein `xhigh`.                      |
+| Versuche je Vorschlag                   | `3`               | Danach endet die Prüfung als zurückgestellt.                                                                                           |
+| Deckel je Prüfung                       | `2` USD           | Bricht den laufenden Versuch ab.                                                                                                       |
+| Deckel je Tag                           | `10` USD          | Der Worker nimmt dann keine neuen Vorschläge mehr an.                                                                                  |
+| Bericht nach jeder Prüfung              | aus               | Braucht ein E-Mail-Template und geht an `OWNER_EMAIL`.                                                                                 |
 
 Warum die Trennung: ein Schlüssel ist ein Geheimnis und gehört nicht in eine Einstellungstabelle, die im Dashboard lesbar ist. Alles andere ist eine Betriebsentscheidung, die man abends um zehn ändern können muss, ohne zu deployen.
 

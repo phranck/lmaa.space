@@ -19,7 +19,7 @@ const TOKENS_PER_MILLION = 1_000_000n;
 export interface ReviewRateCardPrices {
   /** Price of one million input tokens that were not served from the cache. */
   inputPerMillion: bigint;
-  /** Price of one million input tokens written into the provider's cache. */
+  /** Price of one million tokens written to the default five-minute cache. */
   cacheWritePerMillion: bigint;
   /** Price of one million input tokens served from the provider's cache. */
   cacheReadPerMillion: bigint;
@@ -46,6 +46,8 @@ export interface ReviewRateCard {
   /** ISO 8601 date from which these prices and this conversion apply. */
   effectiveFrom: string;
   prices: Record<string, ReviewRateCardPrices>;
+  /** Multiple of the input price for one-hour writes on cards that distinguish cache durations. */
+  cacheWrite1hMultiplier?: bigint;
   /** Currency amounts are shown in. */
   displayCurrency: string;
   /** Nano-units of {@link ReviewRateCard.displayCurrency} for one whole unit of {@link ReviewRateCard.currency}. */
@@ -56,23 +58,15 @@ export interface ReviewRateCard {
 const ANTHROPIC_PER_WEB_SEARCH_NANO = 10_000_000n;
 
 /**
- * The rules that turn a provider's two published rates into a full price row.
- *
- * @remarks
- * A repeated input token is discounted to a tenth, so that rate is derived
- * rather than configured. The other two are figures a provider publishes for
- * itself, which is why a card carries its own derivation rather than sharing
- * one.
+ * The rules that turn a model's input and output rates into a full price row.
  */
 interface ReviewPriceDerivation {
   /**
-   * What writing a token into the cache costs, as a multiple of the input rate
-   * in hundredths.
-   *
-   * @remarks
-   * Anthropic charges a quarter more than the input rate.
+   * Cost of a five-minute cache write as a percentage of the input rate.
    */
   cacheWritePercent: bigint;
+  /** Cost of a cache read as a percentage of the input rate. */
+  cacheReadPercent: bigint;
   /** Price of one provider-hosted web search, in nano-units. */
   perWebSearch: bigint;
 }
@@ -99,7 +93,7 @@ function pricesFor(
   return {
     inputPerMillion: input,
     cacheWritePerMillion: (input * derivation.cacheWritePercent) / 100n,
-    cacheReadPerMillion: input / 10n,
+    cacheReadPerMillion: (input * derivation.cacheReadPercent) / 100n,
     outputPerMillion: BigInt(Math.round(outputPerMillionUsd * 1_000_000_000)),
     perWebSearch: derivation.perWebSearch,
   };
@@ -108,6 +102,7 @@ function pricesFor(
 /** Anthropic charges a quarter more for a cache write than for fresh input. */
 const ANTHROPIC_DERIVATION: ReviewPriceDerivation = {
   cacheWritePercent: 125n,
+  cacheReadPercent: 10n,
   perWebSearch: ANTHROPIC_PER_WEB_SEARCH_NANO,
 };
 
@@ -115,10 +110,7 @@ const ANTHROPIC_DERIVATION: ReviewPriceDerivation = {
  * Prices published by Anthropic, as of 2026-08-15.
  *
  * @remarks
- * Every model the automation offers is listed, because a model without prices
- * would be costed at zero and would then also pass the daily ceiling untouched.
- * The figures are the published per-million rates for input and output; the
- * cache rates follow from the input rate as {@link pricesFor} describes.
+ * Kept for amounts already recorded under this version.
  *
  * Sonnet 5 is listed at its regular rate rather than at the introductory one
  * that runs to 2026-08-31, so an amount is never lower than what was billed.
@@ -148,11 +140,28 @@ const REVIEW_RATE_CARD_V1: ReviewRateCard = {
 };
 
 /**
+ * Anthropic's batch discount applies to token prices including both cache
+ * durations. Web searches keep their per-call price. Opus 5.5 charges 5% of
+ * its input rate for cache reads. See https://platform.claude.com/docs/en/about-claude/pricing
+ */
+const REVIEW_RATE_CARD_V2: ReviewRateCard = {
+  ...REVIEW_RATE_CARD_V1,
+  version: "anthropic-2026-12-18",
+  effectiveFrom: "2026-12-18",
+  cacheWrite1hMultiplier: 2n,
+  prices: {
+    ...REVIEW_RATE_CARD_V1.prices,
+    "claude-opus-5-5": pricesFor(4, 20, { ...ANTHROPIC_DERIVATION, cacheReadPercent: 5n }),
+  },
+};
+
+/**
  * Mistral charged no surcharge for a cache write, and 30 USD per thousand
  * searches.
  */
 const MISTRAL_DERIVATION: ReviewPriceDerivation = {
   cacheWritePercent: 100n,
+  cacheReadPercent: 10n,
   perWebSearch: 30_000_000n,
 };
 
@@ -190,7 +199,7 @@ const MISTRAL_RATE_CARD_V1: ReviewRateCard = {
  * A card is versioned on its own, so a price change creates a new one and
  * leaves every finished amount alone.
  */
-const CURRENT_REVIEW_RATE_CARDS: readonly ReviewRateCard[] = [REVIEW_RATE_CARD_V1];
+const CURRENT_REVIEW_RATE_CARDS: readonly ReviewRateCard[] = [REVIEW_RATE_CARD_V2];
 
 /**
  * The card used where no model is in hand.
@@ -200,7 +209,7 @@ const CURRENT_REVIEW_RATE_CARDS: readonly ReviewRateCard[] = [REVIEW_RATE_CARD_V
  * prices actual usage goes through {@link reviewRateCardFor} instead, because
  * that answer depends on the model.
  */
-export const DEFAULT_REVIEW_RATE_CARD = REVIEW_RATE_CARD_V1;
+export const DEFAULT_REVIEW_RATE_CARD = REVIEW_RATE_CARD_V2;
 
 /**
  * Finds the current card that prices a model.
@@ -242,6 +251,7 @@ export function hasReviewPrices(model: string): boolean {
  */
 const REVIEW_RATE_CARDS: Readonly<Record<string, ReviewRateCard>> = {
   [REVIEW_RATE_CARD_V1.version]: REVIEW_RATE_CARD_V1,
+  [REVIEW_RATE_CARD_V2.version]: REVIEW_RATE_CARD_V2,
   [MISTRAL_RATE_CARD_V1.version]: MISTRAL_RATE_CARD_V1,
 };
 
@@ -291,8 +301,7 @@ function priceTokens(tokens: number | undefined, perMillion: bigint): bigint {
  * How a run was submitted, which decides what the provider charges for it.
  *
  * @remarks
- * The batches API is billed at half the standard prices, on every token line
- * and on the tool calls.
+ * The batch discount halves token charges. Web searches cost the same in both modes.
  */
 export type ReviewBilling = "standard" | "batch";
 
@@ -303,6 +312,7 @@ export type ReviewBilling = "standard" | "batch";
  * @param model - Model the attempt ran on, used to select the prices.
  * @param rateCard - Rate card to price against; defaults to the current card
  * of whichever provider publishes the model.
+ * @param billing - How the request was submitted.
  * @returns The amount, the rate card that produced it, and whether it is complete.
  *
  * @remarks
@@ -335,19 +345,22 @@ export function calculateReviewCost(
   if (usage.inputTokens === undefined) missingDimensions.push("inputTokens");
   if (usage.outputTokens === undefined) missingDimensions.push("outputTokens");
 
-  const total =
+  // Before the API's duration breakdown was recorded, review batches requested
+  // a one-hour cache and standard requests used the default five minutes.
+  const writes = usage.cacheWriteTokens ?? 0;
+  const hourlyWrites = rateCard.cacheWrite1hMultiplier
+    ? (usage.cacheWrite1hTokens ?? (billing === "batch" ? writes : 0))
+    : 0;
+  const tokens =
     priceTokens(usage.inputTokens, prices.inputPerMillion) +
-    priceTokens(usage.cacheWriteTokens, prices.cacheWritePerMillion) +
+    priceTokens(writes - hourlyWrites, prices.cacheWritePerMillion) +
+    priceTokens(hourlyWrites, prices.inputPerMillion * (rateCard.cacheWrite1hMultiplier ?? 0n)) +
     priceTokens(usage.cachedInputTokens, prices.cacheReadPerMillion) +
-    priceTokens(usage.outputTokens, prices.outputPerMillion) +
-    BigInt(Math.max(0, Math.round(usage.webSearchCalls ?? 0))) * prices.perWebSearch;
+    priceTokens(usage.outputTokens, prices.outputPerMillion);
+  const searches = BigInt(Math.max(0, Math.round(usage.webSearchCalls ?? 0))) * prices.perWebSearch;
 
   return {
-    // Batched usage is billed at half, so the amount that is stored is the
-    // amount that is charged. Without this every batched check would be
-    // recorded at twice its price, and the daily ceiling would stop the worker
-    // at half the spending it was set to allow.
-    totalNano: (billing === "batch" ? total / 2n : total).toString(),
+    totalNano: ((billing === "batch" ? tokens / 2n : tokens) + searches).toString(),
     currency: rateCard.currency,
     rateCardVersion: rateCard.version,
     complete: missingDimensions.length === 0,
@@ -369,6 +382,7 @@ export function sumReviewUsage(usages: readonly ReviewUsage[]): ReviewUsage {
   const keys = [
     "inputTokens",
     "cacheWriteTokens",
+    "cacheWrite1hTokens",
     "cachedInputTokens",
     "outputTokens",
     "reasoningTokens",

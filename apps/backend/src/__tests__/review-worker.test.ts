@@ -328,6 +328,32 @@ describe("review worker", () => {
     expect(shopFetch).not.toHaveBeenCalled();
   });
 
+  it("resumes a submitted Opus 5 batch at its original price after the model changes", async () => {
+    settingsModule.loadReviewSettings.mockResolvedValue(settings({ model: "claude-opus-5-5" }));
+    repository.claimNextReviewJob.mockResolvedValue(
+      jobRow({
+        state: "provider_waiting",
+        providerResponseId: "msgbatch_old",
+        model: "claude-opus-5",
+        reasoningEffort: "medium",
+      }),
+    );
+    const worker = new ReviewWorker(({ model, effort }) => ({
+      ...fakeProvider(outcome({ model, effort })),
+      model,
+      effort,
+    }));
+    await worker.tick();
+    const completed = repository.transitionReviewJob.mock.calls.find(
+      (call) => call[1] === "completed",
+    );
+    expect(completed?.[2]).toMatchObject({
+      model: "claude-opus-5",
+      reasoningEffort: "medium",
+      cost: { totalNano: "5000000" },
+    });
+  });
+
   it("drops the batch of a failed attempt, so the next one asks afresh", async () => {
     repository.claimNextReviewJob.mockResolvedValue(
       jobRow({ providerResponseId: "msgbatch_expired" }),
