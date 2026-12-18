@@ -228,7 +228,7 @@ describe("batch billing", () => {
     expect(cost).toMatchObject({
       totalNano: "190000000",
       complete: true,
-      rateCardVersion: "anthropic-2026-12-18",
+      rateCardVersion: DEFAULT_REVIEW_RATE_CARD.version,
     });
     expect(calculateReviewCost(usage, MODEL, undefined, "batch").totalNano).toBe("250000000");
   });

@@ -155,6 +155,17 @@ const REVIEW_RATE_CARD_V2: ReviewRateCard = {
   },
 };
 
+/** Current Sonnet rates for new checks. Earlier checks retain their original price card. */
+const REVIEW_RATE_CARD_V3: ReviewRateCard = {
+  ...REVIEW_RATE_CARD_V2,
+  version: "anthropic-2026-12-18.2",
+  prices: {
+    ...REVIEW_RATE_CARD_V2.prices,
+    "claude-sonnet-5": pricesFor(2, 10, ANTHROPIC_DERIVATION),
+    "claude-sonnet-5-5": pricesFor(2, 10, { ...ANTHROPIC_DERIVATION, cacheReadPercent: 5n }),
+  },
+};
+
 /**
  * Mistral charged no surcharge for a cache write, and 30 USD per thousand
  * searches.
@@ -199,7 +210,7 @@ const MISTRAL_RATE_CARD_V1: ReviewRateCard = {
  * A card is versioned on its own, so a price change creates a new one and
  * leaves every finished amount alone.
  */
-const CURRENT_REVIEW_RATE_CARDS: readonly ReviewRateCard[] = [REVIEW_RATE_CARD_V2];
+const CURRENT_REVIEW_RATE_CARDS: readonly ReviewRateCard[] = [REVIEW_RATE_CARD_V3];
 
 /**
  * The card used where no model is in hand.
@@ -209,7 +220,7 @@ const CURRENT_REVIEW_RATE_CARDS: readonly ReviewRateCard[] = [REVIEW_RATE_CARD_V
  * prices actual usage goes through {@link reviewRateCardFor} instead, because
  * that answer depends on the model.
  */
-export const DEFAULT_REVIEW_RATE_CARD = REVIEW_RATE_CARD_V2;
+export const DEFAULT_REVIEW_RATE_CARD = REVIEW_RATE_CARD_V3;
 
 /**
  * Finds the current card that prices a model.
@@ -252,6 +263,7 @@ export function hasReviewPrices(model: string): boolean {
 const REVIEW_RATE_CARDS: Readonly<Record<string, ReviewRateCard>> = {
   [REVIEW_RATE_CARD_V1.version]: REVIEW_RATE_CARD_V1,
   [REVIEW_RATE_CARD_V2.version]: REVIEW_RATE_CARD_V2,
+  [REVIEW_RATE_CARD_V3.version]: REVIEW_RATE_CARD_V3,
   [MISTRAL_RATE_CARD_V1.version]: MISTRAL_RATE_CARD_V1,
 };
 

@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { type OperatorApprovalChoice, SYSTEM_SETTINGS_KEYS } from "@lmaa/shared";
+import {
+  type OperatorApprovalChoice,
+  type ReviewModelOption,
+  SYSTEM_SETTINGS_KEYS,
+} from "@lmaa/shared";
 
 import { api } from "@/lib/api.ts";
 
@@ -23,16 +27,6 @@ export function useSaveSystemSetting() {
       api.put("/admin/settings", { key, value }),
     onSuccess: () => qc.invalidateQueries({ queryKey: SETTINGS_KEY }),
   });
-}
-
-/**
- * A model the automated review can be configured to run on.
- */
-export interface ReviewModelOption {
-  id: string;
-  displayName: string;
-  /** Reasoning efforts this model accepts, as the provider reports them. */
-  efforts: string[];
 }
 
 /**

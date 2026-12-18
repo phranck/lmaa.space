@@ -29,6 +29,7 @@ import {
   useSystemSettings,
 } from "./hooks/useSystemSettings.ts";
 import { resolveReviewModelChoice } from "./review-model-choice.ts";
+import { ReviewPriceTable } from "./ReviewPriceTable.tsx";
 import { ReviewSocialTemplates } from "./ReviewSocialTemplates.tsx";
 
 const EDITED_KEYS = [
@@ -142,10 +143,8 @@ export const ReviewTab = memo(function ReviewTab({ active }: { active: boolean }
   // refused with a 400 before anything is researched, so offering it at all
   // would be offering a run that cannot start. A model that is not in the list
   // keeps every level, because nothing is known about it either way.
-  const acceptedEfforts = useMemo(() => {
-    const known = (models ?? []).find((model) => model.id === effectiveModel);
-    return known ? known.efforts : [...REVIEW_EFFORT_LEVELS];
-  }, [models, effectiveModel]);
+  const currentModel = models?.find((model) => model.id === effectiveModel);
+  const acceptedEfforts = currentModel?.efforts ?? REVIEW_EFFORT_LEVELS;
   const effortOptions = useMemo(
     () => acceptedEfforts.map((level) => ({ value: level, label: level })),
     [acceptedEfforts],
@@ -208,7 +207,9 @@ export const ReviewTab = memo(function ReviewTab({ active }: { active: boolean }
                   fullWidth
                   searchable
                   label={t.modelLabel}
-                  hint={modelsLoading ? t.modelLoading : t.modelHint}
+                  hint={
+                    modelsLoading ? t.modelLoading : currentModel?.pricing ? undefined : t.modelHint
+                  }
                   disabled={saving || modelsLoading}
                   value={effectiveModel}
                   onValueChange={(value) => set(SETTINGS_KEYS.REVIEW_MODEL, value)}
@@ -219,13 +220,21 @@ export const ReviewTab = memo(function ReviewTab({ active }: { active: boolean }
                   id="review-effort"
                   fullWidth
                   label={t.effortLabel}
-                  hint={acceptedEfforts.length === 0 ? t.effortUnsupported : t.effortHint}
+                  hint={
+                    acceptedEfforts.length === 0
+                      ? t.effortUnsupported
+                      : currentModel?.pricing
+                        ? undefined
+                        : t.effortHint
+                  }
                   disabled={saving || acceptedEfforts.length === 0}
                   value={effectiveEffort}
                   onValueChange={(value) => set(SETTINGS_KEYS.REVIEW_EFFORT, value)}
                   options={effortOptions}
                 />
               </div>
+
+              {!modelsLoading && <ReviewPriceTable model={currentModel} />}
 
               <DashboardNumberInput
                 id="review-attempts"

@@ -1,28 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import { REVIEW_EFFORT_LEVELS, resolveEffortLevel } from "@lmaa/shared";
-import type { ReviewEffortLevel } from "@lmaa/shared";
+import type { ReviewEffortLevel, ReviewModelOption } from "@lmaa/shared";
 
 import { env } from "../../config/env.js";
 import { logger } from "../../lib/logger.js";
-import { hasReviewPrices } from "../../lib/review-cost.js";
-
-/**
- * A model the automated review can be configured to run on.
- */
-export interface ReviewModelOption {
-  id: string;
-  displayName: string;
-  /**
-   * Reasoning efforts this model accepts.
-   *
-   * @remarks
-   * Read from the model itself, because the levels differ between models and a
-   * request carrying an unsupported one is refused with a 400 before anything
-   * is researched.
-   */
-  efforts: ReviewEffortLevel[];
-}
+import { reviewModelPricing } from "./pricing.js";
 
 /**
  * How long a fetched model list is reused.
@@ -152,11 +135,11 @@ async function listAnthropicModels(apiKey: string): Promise<ReviewModelOption[]>
     listed.map(async (entry) => ({ entry, described: await client.models.retrieve(entry.id) })),
   );
 
-  return described.flatMap(({ entry, described: model }) =>
-    canRunReview(model) && hasReviewPrices(entry.id)
-      ? [{ ...entry, efforts: readEfforts(model) }]
-      : [],
-  );
+  return described.flatMap(({ entry, described: model }) => {
+    if (!canRunReview(model)) return [];
+    const pricing = reviewModelPricing(entry.id);
+    return pricing ? [{ ...entry, efforts: readEfforts(model), pricing }] : [];
+  });
 }
 
 /**

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ExportSnapshot } from "@lmaa/shared";
 
+import { createShopArchive } from "./archive";
 import { streetTile } from "./archive-map.fixture";
 
 beforeEach(() =>
@@ -86,7 +87,6 @@ const fixture = {
 } satisfies ExportSnapshot;
 
 async function extract(snapshot: ExportSnapshot, expected = snapshot) {
-  const { createShopArchive } = await import("./archive");
   const blob = await createShopArchive(snapshot);
   expect(blob.type).toBe("application/zip");
   const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
