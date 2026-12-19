@@ -3,7 +3,7 @@ import { PgTable } from "drizzle-orm/pg-core";
 import type { Sql } from "postgres";
 
 import { loadRepoMigrations, resolveMigrationsFolder } from "./migrations/metadata.js";
-import * as schema from "./schema.js";
+import * as schema from "./tables.js";
 
 const expectedTables = Object.values(schema)
   .filter((table) => is(table, PgTable))

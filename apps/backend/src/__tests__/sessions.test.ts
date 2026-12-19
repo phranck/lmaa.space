@@ -17,6 +17,7 @@ it("periodically removes expired access across shops including pending contact d
   const timer = startSessionCleanupJob();
   try {
     fixture.exec(`
+      create table operator_passkey_challenges (expires_at text);
       create table sessions (id text, expires_at text);
       create table operator_access (shop_id integer, kind text, next_email text, expires_at text);
     `);

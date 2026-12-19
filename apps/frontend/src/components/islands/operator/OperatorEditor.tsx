@@ -22,6 +22,7 @@ import {
   type EditorSnapshot,
   type Saved,
 } from "./editor";
+import { Passkeys, signIn, supported, type KeyList } from "./Passkeys";
 import { Field, ShopFields, type CategoryOption } from "./ShopFields";
 import "./operator.css";
 
@@ -33,6 +34,8 @@ type Stage =
   | "loading"
   | "request"
   | "code"
+  | "offer"
+  | "manage"
   | "edit"
   | "confirm"
   | "retry"
@@ -98,6 +101,38 @@ function forgetShop(id: number, slug: string) {
 export default function OperatorEditor({ id }: { id: number }) {
   const [stage, setStage] = useState<Stage>("loading");
   const [session, setSession] = useState<Session | null>(null);
+  const [keys, setKeys] = useState<KeyList["keys"]>([]);
+  function closeKeys() {
+    setStage("edit");
+    setError("");
+    setNotice("");
+  }
+  function passkeyTask(task: () => Promise<void>) {
+    void run(async () => {
+      try {
+        await task();
+      } catch (reason) {
+        if (reason instanceof OperatorError) {
+          if (reason.status === 401) {
+            expired();
+            setNotice("Bitte melde dich erneut an. Deine Eingaben bleiben in diesem Tab erhalten.");
+          }
+          throw reason;
+        }
+        setError(
+          stage === "request"
+            ? "Anmeldung mit Passkey nicht abgeschlossen. Versuche es erneut oder nutze den E-Mail-Code."
+            : "Passkey-Aktion nicht abgeschlossen. Bitte versuche es erneut.",
+        );
+      }
+    });
+  }
+  async function showKeys(offer: boolean) {
+    const result = await operator<KeyList>(id, "passkeys", { action: "list" });
+    if (offer && result.keys.length) return;
+    setKeys(result.keys);
+    setStage(offer ? "offer" : "manage");
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -516,7 +551,7 @@ export default function OperatorEditor({ id }: { id: number }) {
         <>
           <NoticeCard inset>
             Mit der Bestätigung erhält die neue E-Mail-Adresse den Shop-Zugang. Bestehende Sitzungen
-            enden.
+            enden und bisherige Passkeys werden entfernt.
           </NoticeCard>
           <button type="button" className={primary} disabled={busy} onClick={confirm}>
             E-Mail-Adresse bestätigen
@@ -526,12 +561,33 @@ export default function OperatorEditor({ id }: { id: number }) {
       {stage === "request" && (
         <>
           <NoticeCard inset>
-            Um deinen Shop zu bearbeiten, fordere einen Einmalcode für die hinterlegte
-            Kontaktadresse an.
+            {supported()
+              ? "Um deinen Shop zu bearbeiten, melde dich mit deinem Passkey an oder fordere einen Einmalcode für die hinterlegte Kontaktadresse an."
+              : "Um deinen Shop zu bearbeiten, fordere einen Einmalcode für die hinterlegte Kontaktadresse an."}
           </NoticeCard>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={primary} disabled={busy} onClick={request}>
-              Code anfordern
+            {supported() && (
+              <button
+                type="button"
+                className={primary}
+                disabled={busy}
+                onClick={() =>
+                  passkeyTask(async () => {
+                    await signIn(id);
+                    await load();
+                  })
+                }
+              >
+                Mit Passkey anmelden
+              </button>
+            )}
+            <button
+              type="button"
+              className={supported() ? sessionAction : primary}
+              disabled={busy}
+              onClick={request}
+            >
+              {supported() ? "Einmalcode per E-Mail anfordern" : "Code anfordern"}
             </button>
             <button
               type="button"
@@ -563,6 +619,7 @@ export default function OperatorEditor({ id }: { id: number }) {
                 setStage("retry");
                 throw reason;
               }
+              if (supported()) await showKeys(true);
             });
           }}
         >
@@ -682,9 +739,34 @@ export default function OperatorEditor({ id }: { id: number }) {
           </form>
         </section>
       )}
+      {(stage === "manage" || stage === "offer") && session && !session.editorial && (
+        <Passkeys
+          id={id}
+          busy={busy}
+          items={keys}
+          run={passkeyTask}
+          offer={stage === "offer"}
+          close={closeKeys}
+          update={(result, message) => {
+            setKeys(result.keys);
+            setNotice(message);
+            if (stage === "offer") setStage("edit");
+          }}
+        />
+      )}
       {stage === "edit" && session && (
         <>
           <div className="flex flex-col gap-3 min-[440px]:flex-row min-[440px]:flex-wrap">
+            {!session.editorial && (
+              <button
+                type="button"
+                disabled={busy}
+                className={sessionAction}
+                onClick={() => passkeyTask(() => showKeys(false))}
+              >
+                Zugang verwalten
+              </button>
+            )}
             {downloadButton}
             <a
               href={shopDetailPath(session.base.slug)}

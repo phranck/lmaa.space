@@ -16,7 +16,6 @@ import type {
 import { db } from "../db/client.js";
 import {
   deadLinkReports,
-  operatorAccess,
   operatorHistory,
   type OperatorDiff,
   shopCategories,
@@ -28,6 +27,7 @@ import { HttpError } from "../lib/http.js";
 import type { HeadquartersInput } from "./headquarters.js";
 import { loadShopHeadquartersMap, upsertShopHeadquarters } from "./headquarters.js";
 import { effectiveBounces } from "./operator-corrections.js";
+import { revokeOperatorAccess } from "./operator-revoke.js";
 import { recordShopDeletion } from "./shop-history.js";
 import { shopImage } from "./shop-image.js";
 import { assignCanonicalShopSlug } from "./shop-slugs.js";
@@ -326,8 +326,7 @@ export async function updateAdminShop(
         previous.shopCheckNotes?.brandsOrProducts ?? [],
         shop.shopCheckNotes?.brandsOrProducts ?? [],
       );
-      if (previous.contactEmail !== shop.contactEmail)
-        await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
+      if (previous.contactEmail !== shop.contactEmail) await revokeOperatorAccess(tx, id);
       if (previous.name !== shop.name) {
         slug = await assignCanonicalShopSlug(tx, shop.id, shop.name);
       } else {
@@ -467,7 +466,7 @@ export async function markAdminShopDeleted(
       .returning({ id: shops.id });
 
     if (updated) {
-      await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
+      await revokeOperatorAccess(tx, id);
       await tx.delete(deadLinkReports).where(eq(deadLinkReports.shopId, id));
     }
 
@@ -520,7 +519,7 @@ export async function setAdminShopVisibility(
       })
       .where(eq(shops.id, id))
       .returning({ id: shops.id });
-    if (updated) await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
+    if (updated) await revokeOperatorAccess(tx, id);
     return updated ? previous.visibility : null;
   });
 }

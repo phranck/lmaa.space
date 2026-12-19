@@ -15,11 +15,13 @@ import {
 import {
   denied,
   limitAccess,
+  limitPasskey,
   login,
   logout,
   requestCode,
   secret,
 } from "../services/operator-access.js";
+import { passkeyAction } from "../services/operator-passkeys.js";
 
 export const operatorRoutes = new Hono<{ Variables: { requestId: string } }>();
 export const operatorError: ErrorHandler = (err, c) => {
@@ -68,7 +70,7 @@ export function operatorId(c: Context) {
     throw new HttpError(400, "Ungültiger Shop.", "OPERATOR_ID");
   return Number(value);
 }
-type CookieKind = "challenge" | "session";
+type CookieKind = "challenge" | "session" | "passkey";
 const cookieName = (kind: CookieKind, id: number) => "operator_" + kind + "_" + id;
 function writeCookie(c: Context, id: number, kind: CookieKind, value: string) {
   setCookie(c, cookieName(kind, id), value, {
@@ -76,7 +78,7 @@ function writeCookie(c: Context, id: number, kind: CookieKind, value: string) {
     httpOnly: true,
     secure: true,
     sameSite: "Strict",
-    maxAge: value ? (kind === "session" ? 1800 : 600) : 0,
+    maxAge: value ? (kind === "session" ? 1800 : kind === "passkey" ? 120 : 600) : 0,
   });
 }
 function readCookie(c: Context, id: number, kind: CookieKind) {
@@ -97,6 +99,24 @@ operatorRoutes.post("/:id/editorial", operatorGuard, async (c) => {
   const body = await c.req.json<{ ticket?: unknown }>().catch(() => null);
   if (typeof body?.ticket !== "string" || !/^[a-f0-9]{64}$/.test(body.ticket)) throw denied();
   return ok(c, await exchangeEditorTicket(operatorId(c), body.ticket));
+});
+operatorRoutes.post("/:id/passkeys", operatorGuard, async (c) => {
+  const id = operatorId(c);
+  const input = await c.req.json().catch(() => null);
+  if (input?.action === "login" || input?.action === "register")
+    await limitPasskey(resolveClientIp(c.req.raw.headers));
+  const result = await passkeyAction(
+    id,
+    operatorSession(c, id),
+    readCookie(c, id, "passkey"),
+    input,
+    c.req.header("origin")!,
+  );
+  if (result.nonce) writeCookie(c, id, "passkey", result.nonce);
+  if (result.token) writeCookie(c, id, "session", result.token);
+  if (input?.action === "authenticate" || input?.action === "add")
+    writeCookie(c, id, "passkey", "");
+  return ok(c, result.data);
 });
 operatorRoutes.post("/:id/request", operatorGuard, async (c) => {
   const id = operatorId(c);
@@ -119,6 +139,7 @@ operatorRoutes.post("/:id/verify", operatorGuard, async (c) => {
 });
 export function clearOperatorCookies(c: Context, id: number) {
   writeCookie(c, id, "session", "");
+  writeCookie(c, id, "passkey", "");
   writeCookie(c, id, "challenge", "");
 }
 operatorRoutes.post("/:id/logout", editorGuard, async (c) => {

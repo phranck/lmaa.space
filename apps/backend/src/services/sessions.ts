@@ -2,6 +2,7 @@ import { lt, lte } from "drizzle-orm";
 
 import { env } from "../config/env.js";
 import { db } from "../db/client.js";
+import { passkeyChallenges } from "../db/passkey-schema.js";
 import { operatorAccess, sessions } from "../db/schema.js";
 import { logger } from "../lib/logger.js";
 
@@ -11,6 +12,7 @@ async function cleanupExpiredSessions() {
   const [admin, operator] = await Promise.all([
     db.delete(sessions).where(lt(sessions.expiresAt, now)),
     db.delete(operatorAccess).where(lte(operatorAccess.expiresAt, now)),
+    db.delete(passkeyChallenges).where(lte(passkeyChallenges.expiresAt, now)),
   ]);
   return { purged: admin.count, operatorPurged: operator.count };
 }

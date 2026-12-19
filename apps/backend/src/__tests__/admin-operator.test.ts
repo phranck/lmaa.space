@@ -10,6 +10,7 @@ import sharp from "sharp";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { db } from "../db/client.js";
+import { operatorPasskeys, passkeyChallenges } from "../db/passkey-schema.js";
 import {
   editorialAccess,
   operatorProfiles,
@@ -58,6 +59,8 @@ beforeEach(() => {
   vi.mocked(compactLogo).mockImplementation(async (source) => (source ? "compact" : null));
   fixture = new DatabaseSync(":memory:");
   for (const table of [
+    operatorPasskeys,
+    passkeyChallenges,
     editorialAccess,
     operatorProfiles,
     operatorHistory,
@@ -160,6 +163,9 @@ it("revokes all kinds only for this shop before notification, preserves fresh si
   fixture.exec(
     "insert into editorial_access(shop_id,kind) values(1,'session'),(1,'ticket'),(2,'session')",
   );
+  fixture.exec(
+    "insert into operator_passkeys(shop_id) values(1),(2); insert into operator_passkey_challenges(shop_id) values(1),(2)",
+  );
   const old = await freshLogin();
   await requestCode(1, "pending");
   vi.mocked(operatorMessage).mockImplementationOnce(async () => {
@@ -168,6 +174,8 @@ it("revokes all kinds only for this shop before notification, preserves fresh si
     return "failed";
   });
   const res = await call("revoke", "admin", "POST");
+  for (const table of ["operator_passkeys", "operator_passkey_challenges"])
+    expect(fixture.prepare("select shop_id from " + table).all()).toEqual([{ shop_id: 2 }]);
   expect(await res.json()).toMatchObject({ data: { mail: "failed", errorId: expect.any(String) } });
   expect(operatorMessage).toHaveBeenLastCalledWith(
     expect.objectContaining({ id: 1 }),

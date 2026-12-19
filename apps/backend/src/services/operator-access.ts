@@ -15,6 +15,7 @@ import {
 import { extractRecipientAddress, isEmailRecipient } from "../lib/email-address.js";
 import { HttpError } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
+import { revokeOperatorAccess } from "../repositories/operator-revoke.js";
 import { operatorMessage, stagingCodeAllowed } from "./operator-mail.js";
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -55,9 +56,17 @@ async function credential(tx: Tx, shop: Shop, kind: "code" | "session" | "contac
     );
   return row;
 }
-export async function authorized(tx: Tx, id: number, token: string) {
+export async function authorized(tx: Tx, id: number, token: string, recent = false) {
   const shop = await lockedShop(tx, id);
-  if (!shop || !token || !(await credential(tx, shop, "session", token))) throw denied();
+  if (!shop || !token) throw denied();
+  const session = await credential(tx, shop, "session", token);
+  if (!session) throw denied();
+  if (recent && session.expiresAt.getTime() <= future(sessionMinutes - 5).getTime())
+    throw new HttpError(
+      401,
+      "Bitte melde dich erneut an, um Passkeys zu verwalten.",
+      "OPERATOR_REAUTH",
+    );
   return shop;
 }
 // Single-statement increments are shared by all backend processes. A denied
@@ -148,6 +157,19 @@ export async function logout(id: number, token: string) {
       );
   });
 }
+const sessionMinutes = 30;
+export async function issueSession(tx: Tx, shop: Shop, token: string) {
+  await tx.insert(access).values({
+    shopId: shop.id,
+    kind: "session",
+    binding: binding(shop),
+    digest: digest(token),
+    expiresAt: future(sessionMinutes),
+  });
+}
+export function limitPasskey(ip: string) {
+  return take("passkey:ip:" + digest(ip), 30, 15);
+}
 export async function login(id: number, challenge: string, code: string) {
   const session = secret();
   const success = await db.transaction(async (tx) => {
@@ -173,13 +195,7 @@ export async function login(id: number, challenge: string, code: string) {
     )
       return false;
     await tx.delete(access).where(eq(access.digest, row.digest));
-    await tx.insert(access).values({
-      shopId: id,
-      kind: "session",
-      binding: binding(shop),
-      digest: digest(session),
-      expiresAt: future(30),
-    });
+    await issueSession(tx, shop, session);
     return true;
   });
   if (!success) throw denied();
@@ -223,7 +239,7 @@ export async function confirmContact(id: number, token: string, requestId?: stri
         updatedAt: new Date(Math.max(Date.now(), shop.updatedAt.getTime() + 1)),
       })
       .where(eq(shops.id, id));
-    await tx.delete(access).where(eq(access.shopId, id));
+    await revokeOperatorAccess(tx, id);
     await tx.insert(operatorHistory).values({
       shopId: id,
       changes: { contactEmail: { before: shop.contactEmail, after: pending.nextEmail } },

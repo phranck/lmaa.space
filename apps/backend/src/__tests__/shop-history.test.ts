@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 
 import { db } from "../db/client.js";
+import { operatorPasskeys, passkeyChallenges } from "../db/passkey-schema.js";
 import {
   shops,
   submissions,
@@ -71,6 +72,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture = new DatabaseSync(":memory:");
   for (const table of [
+    operatorPasskeys,
+    passkeyChallenges,
     shops,
     submissions,
     operatorHistory,

@@ -52,6 +52,7 @@ export async function operator<T>(
     | "editorial"
     | "request"
     | "verify"
+    | "passkeys"
     | "confirm"
     | "logout"
     | "export"

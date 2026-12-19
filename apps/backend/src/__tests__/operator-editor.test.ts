@@ -79,6 +79,7 @@ const mock = drizzle(async (q, p) => {
     buckets.set(p[0], count + 1);
     return { rows: [[p[0]]] };
   }
+  if (q.startsWith('delete from "operator_passkey')) return { rows: [] };
   if (q.startsWith('delete from "operator_access"')) {
     if (!p[2] || p[2] === state.pending?.digest) state.pending = null;
     return { rows: [] };

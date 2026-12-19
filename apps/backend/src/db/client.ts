@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
 import { env } from "../config/env.js";
-import * as schema from "./schema.js";
+import * as schema from "./tables.js";
 
 /**
  * Connections one instance may hold.

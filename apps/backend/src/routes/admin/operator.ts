@@ -7,17 +7,12 @@ import { z } from "zod";
 
 import { env } from "../../config/env.js";
 import { db } from "../../db/client.js";
-import {
-  editorialAccess,
-  operatorAccess,
-  operatorHistory,
-  operatorProfiles,
-  shops,
-} from "../../db/schema.js";
+import { editorialAccess, operatorHistory, operatorProfiles, shops } from "../../db/schema.js";
 import { CACHE_NONE } from "../../lib/cache-control.js";
 import { HttpError, ok } from "../../lib/http.js";
 import { logger } from "../../lib/logger.js";
 import { requireAdmin, type AuthVariables } from "../../middleware/auth.js";
+import { revokeOperatorAccess } from "../../repositories/operator-revoke.js";
 import { changesForAdmin } from "../../repositories/shop-history.js";
 import { issueEditorTicket } from "../../services/editorial-access.js";
 import { digest } from "../../services/operator-access.js";
@@ -144,7 +139,7 @@ adminOperatorRoutes.post(path + "/revoke", async (c) => {
     const [current] = await tx.select().from(shops).where(eq(shops.id, id)).for("update");
     if (!current) throw missing();
     await tx.delete(editorialAccess).where(eq(editorialAccess.shopId, id));
-    await tx.delete(operatorAccess).where(eq(operatorAccess.shopId, id));
+    await revokeOperatorAccess(tx, id);
     return current;
   });
   const mail = await operatorMessage(shop, shop.contactEmail, "revoke").catch(

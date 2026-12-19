@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { env } from "../config/env.js";
 import { db } from "../db/client.js";
+import { operatorPasskeys, passkeyChallenges } from "../db/passkey-schema.js";
 import {
   shops,
   operatorAccess,
@@ -331,7 +332,13 @@ it("rolls back a late failure and consumes once across concurrent requests", asy
   state.buckets.set("operator:cooldown:2", { count: 1, until: "" });
   const [success, repeat] = await Promise.all([post("delete", body), post("delete", body)]);
   expect(await success.json()).toEqual({ data: { deleted: true } });
-  expect(success.headers.getSetCookie().filter((c) => c.includes("Max-Age=0"))).toHaveLength(2);
+  expect(
+    success.headers
+      .getSetCookie()
+      .filter((c) => c.includes("Max-Age=0"))
+      .map((c) => c.split("=")[0])
+      .sort(),
+  ).toEqual(["operator_challenge_1", "operator_passkey_1", "operator_session_1"]);
   expect(repeat.status).toBe(401);
   expect(state.erased).toEqual(["submissions", "shops"]);
   expect(state.deletions).toHaveLength(1);
@@ -356,6 +363,8 @@ it("requires cascades for all shop, submission and review dependents", () => {
         deadLinkReports,
         shopReminders,
         operatorAccess,
+        operatorPasskeys,
+        passkeyChallenges,
         operatorProfiles,
         operatorHistory,
         operatorMail,

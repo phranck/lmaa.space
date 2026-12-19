@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { loadRepoMigrations, resolveMigrationsFolder } from "./migrations/metadata.js";
 import { assertDatabaseReady } from "./readiness.js";
-import * as schema from "./schema.js";
+import * as schema from "./tables.js";
 
 function fixture() {
   const tables = Object.values(schema).map((table) => ({ name: getTableName(table), crud: true }));

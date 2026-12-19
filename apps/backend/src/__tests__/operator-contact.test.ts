@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { db } from "../db/client.js";
+import { operatorPasskeys, passkeyChallenges } from "../db/passkey-schema.js";
 import { operatorAccess, operatorHistory, shops, shopSlugs } from "../db/schema.js";
 import { logger } from "../lib/logger.js";
 import { setAdminShopVisibility, updateAdminShop } from "../repositories/admin-shops.js";
@@ -48,7 +49,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
   fixture = new DatabaseSync(":memory:");
-  for (const table of [shops, operatorAccess, operatorHistory, shopSlugs]) {
+  for (const table of [
+    operatorPasskeys,
+    passkeyChallenges,
+    shops,
+    operatorAccess,
+    operatorHistory,
+    shopSlugs,
+  ]) {
     const columns = Object.values(getTableColumns(table)).map((c) => '"' + c.name + '"');
     fixture.exec("create table " + getTableName(table) + " (" + columns.join(",") + ")");
   }
@@ -136,9 +144,11 @@ it("supersedes, switches once, revokes credentials and sends new codes only to t
   fixture.exec(
     "insert into operator_access (shop_id,kind) values (1,'session'), (1,'code'), (2,'session')",
   );
+  fixture.exec("insert into operator_passkeys(shop_id) values(1),(2)");
   const results = await Promise.all([post(token), post(token)]);
   expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 401]);
   expect((await post(token)).status).toBe(401);
+  expect(fixture.prepare("select shop_id from operator_passkeys").all()).toEqual([{ shop_id: 2 }]);
   expect(contact()).toBe(next);
   expect(access()).toEqual([]);
   expect(fixture.prepare("select shop_id from operator_access").all()).toEqual([{ shop_id: 2 }]);
