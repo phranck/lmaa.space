@@ -7,6 +7,7 @@ import * as React from "react";
  * editor was accepted by the editor and rejected by the wrapper in front of
  * it. A type-only import costs nothing at runtime and cannot fall behind.
  */
+export { useRememberedHeight } from "./useRememberedHeight.ts";
 export type { MarkdownEditorProps } from "./MarkdownEditorCore.tsx";
 
 import type { MarkdownEditorProps } from "./MarkdownEditorCore.tsx";

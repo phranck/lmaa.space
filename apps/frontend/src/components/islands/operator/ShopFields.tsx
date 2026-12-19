@@ -18,6 +18,7 @@ import {
   createDefaultCountryCodeOptions,
   getSocialMediaEditorMessages,
 } from "@lmaa/ui";
+import { useRememberedHeight } from "@lmaa/ui/markdown-editor";
 import { MultiSelect } from "@lmaa/ui/multi-select";
 
 import { buttonBaseClass, inputClass, labelClass } from "@/lib/form-styles";
@@ -103,6 +104,7 @@ export function ShopFields({
   upload,
 }: Props) {
   const descriptionLabel = useId();
+  const brands = useRememberedHeight<HTMLTextAreaElement>("operator-brands");
   const h = value.headquarters;
   const image = preview ?? value.logo ?? fallback;
   const address = (
@@ -214,11 +216,13 @@ export function ShopFields({
             Beschreibung (Markdown)
           </span>
           <MarkdownEditor
+            id="operator-description"
+            resizable
             mode="shop-description"
             labelledBy={descriptionLabel}
             rows={7}
             maxLength={5000}
-            className="w-full min-w-0"
+            className="w-full min-w-0 min-h-[128px] max-h-[4000px]"
             value={value.description}
             onChange={(description) => update({ description })}
           />
@@ -227,7 +231,9 @@ export function ShopFields({
           <span className={fieldLabel}>Marken oder Produkte (ein Eintrag pro Zeile)</span>
           <textarea
             rows={4}
-            className={inputClass + " !h-auto py-2"}
+            ref={brands.wrapper}
+            style={{ height: brands.initialHeight ?? "auto" }}
+            className={inputClass + " min-h-[96px] max-h-[4000px] resize-y py-2"}
             value={value.brandsOrProducts}
             onChange={(e) => update({ brandsOrProducts: e.target.value })}
           />
