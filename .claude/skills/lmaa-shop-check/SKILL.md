@@ -1,7 +1,7 @@
 ---
 name: lmaa-shop-check
 description: Prüft Shops nach den lmaa.space-Aufnahmekriterien.
-version: 0.3.2
+version: 0.4.0
 ---
 
 # lmaa.space Shop Check
@@ -42,6 +42,8 @@ beiden redaktionellen Texte samt belastbaren Quellen.
    Notiere dabei, was diesen Shop von anderen unterscheidet: die Menschen
    dahinter, seine Geschichte, seine Standorte, seine Besonderheiten und was er
    regelmässig veranstaltet.
+   Ein gesperrter oder fehlgeschlagener Abruf belegt nicht, dass eine Angabe
+   fehlt.
    Abschlusskriterium: Jede relevante shopkontrollierte Seite wurde geprüft
    oder ihre Nichterreichbarkeit dokumentiert.
 
@@ -84,15 +86,21 @@ beiden redaktionellen Texte samt belastbaren Quellen.
    eigenständiger Online-Auftritt; Sitz in Europa; kein Großunternehmen; kein
    Marktplatz; kein reines Dropshipping; keine Kette oder Warenhaus; kein reines
    Affiliate-Portal; keine rechtsextremen Verbindungen. Ein belegtes
-   Ausschlusskriterium führt zu Ablehnung. Unklare Punkte werden benannt.
+   Ausschlusskriterium führt zu Ablehnung. Bleibt ohne ein solches auch nach
+   gezielter Recherche ein Kriterium bei `~`, fällst du kein Urteil, sondern
+   gibst den Fall als unklar aus.
 
 9. **Aufnahmedaten vervollständigen.** Nur für einen Aufnahmekandidaten:
-   Lade die Kategorien-API, ermittle Kontakt-E-Mail, soziale Profile,
-   Schwerpunkte und Marken/Produkte. Normalisiere verschleierte E-Mail-Adressen.
+   Lade die Kategorien-API, ermittle Kontakt-E-Mail, soziale Profile nach dem
+   Abschnitt Soziale Profile, Schwerpunkte und Marken/Produkte. Normalisiere
+   verschleierte E-Mail-Adressen.
    Erfasse `street`, `postalCode`, `city`, `state`, ISO-3166-1-alpha-2-
    `countryCode` und Quelle. Geokodiere mit Photon
-   `https://photon.komoot.io/api/?q={address}&limit=1` in dieser Kaskade:
-   Straße+PLZ+Ort+Land, PLZ+Ort+Land, PLZ+Ort. Photon liefert
+   `https://photon.komoot.io/api/?q={address}&limit=5` in dieser Kaskade:
+   Straße+PLZ+Ort+Land, PLZ+Ort+Land, PLZ+Ort. Übernimm einen Treffer nur, wenn
+   `countrycode`, `postcode` und der Ort in `city` oder `name` zur Anschrift
+   passen, auf der ersten Stufe auch `street`, und nie allein deshalb, weil er
+   an erster Stelle steht. Passt keiner, folgt die nächste Stufe. Photon liefert
    `[longitude, latitude]`. `null` ist erst nach ausgeschöpfter Kaskade erlaubt;
    Quelle und Granularität müssen genannt sein.
 
@@ -110,6 +118,15 @@ beiden redaktionellen Texte samt belastbaren Quellen.
     Liste unter `notes` fasst höchstens acht Einträge.
     Prüfe Acceptance-JSON mit einem JSON-Parser, bevor du es ausgibst.
     Abschlusskriterium: Genau eines der unten definierten Formate ist vollständig und syntaktisch gültig.
+
+## Soziale Profile
+
+Soziale Profile entscheiden nicht über die Aufnahme, aber ein übersehenes Profil fehlt danach im Verzeichnis.
+
+1. Liste jeden Link und jedes Icon auf, das nach einem sozialen Netzwerk aussieht, in Header, Footer, Navigation und auf der Kontaktseite. Tu das, bevor du nach Zieladressen filterst. Dazu gehören Icons ohne Text und interne Links. Reiner Seitentext zeigt sie oft nicht, also lies `href`, `aria-label`, `title` und die Icon-Klasse, soweit dein Werkzeug Quelltext oder DOM liefert.
+2. Folge jedem Eintrag bis zu seinem Ziel, auch über interne Seiten und Weiterleitungen. Führt ein Icon zu einer Erklärung, warum der Shop ein Netzwerk nicht nutzt, ist es kein Profil.
+3. Teilen-Buttons, eingebettete fremde Inhalte, tote Links und Profile von Partnern oder dem Shopsystem zählen nicht. Ein Link des Shops auf sein Profil belegt die Zugehörigkeit auch dann, wenn das Netzwerk den Abruf sperrt.
+4. Ein Netzwerk ist erst dann `null`, wenn geklärt ist, wohin jeder passende Eintrag führt, oder wenn sich sein Ziel nicht ermitteln lässt.
 
 ## Research and Writing Rules
 
@@ -261,6 +278,10 @@ Die Definitionen folgen unmittelbar auf die Quellenüberschrift, damit der Rende
 Fußnotenabschnitt erkennt. Registerdaten, Sitz und Konzernzugehörigkeit werden immer belegt.
 `[REJECT_TOKEN]` bleibt exakt stehen.
 
+### Unklar
+
+Gib weder JSON noch die beiden Texte aus, sondern zwei bis drei deutsche Sätze: welches Kriterium offen ist, welche Belege fehlen und wo du gesucht hast.
+
 ## Pitfalls
 
 - Die Kategorien-API ist keine Quelle für die Aufnahmekriterien.
@@ -276,11 +297,12 @@ Fußnotenabschnitt erkennt. Registerdaten, Sitz und Konzernzugehörigkeit werden
 
 ## Verification
 
-- Alle acht Kriterien wurden intern mit `✓`, `✗` oder `~` bewertet.
+- Alle acht Kriterien wurden intern mit `✓`, `✗` oder `~` bewertet. Eine Aufnahme hat kein `~`, eine Ablehnung mindestens ein `✗`.
 - Ablehnung: beide Blöcke, intakter Token, 300 bis 500 Wörter und mindestens fünf
   unterschiedliche überprüfbare URLs; jede harte Tatsachenbehauptung hat eine
   Fußnote `[^N]` mit zugehöriger Definition unter `## Quellen`.
 - Aufnahme: JSON-Parsing erfolgreich; jedes Schemafeld vorhanden oder explizit
-  leer; Koordinatenkaskade ausgeschöpft; nur kanonische Versand- und
-  Paymentwerte.
+  leer; Koordinaten aus einem Treffer, der zur Anschrift passt, oder Kaskade
+  ausgeschöpft; jeder Social-Eintrag des Shops bis zum Ziel verfolgt; nur
+  kanonische Versand- und Paymentwerte.
 - `description` hat drei Absätze, rund 1000 Zeichen, beginnt mit dem fett gesetzten Shopnamen, steht in der dritten Person und nennt die geführten Marken beim Namen. Jede Liste unter `notes` bleibt unter neun Einträgen.
